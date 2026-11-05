@@ -656,24 +656,44 @@ fn appearance_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
 }
 
 /// Width of a theme's preview card, and the height of its picture.
-const CARD_WIDTH: f32 = 150.0;
+const CARD_WIDTH: f32 = 148.0;
+/// The widest the page beside the list can be: the window, less the list,
+/// the gap and room for the scroll bar.
+const PAGE_WIDTH: f32 = WINDOW_SIZE.x - LIST_WIDTH - PAGE_GAP - 24.0;
 const CARD_PICTURE: f32 = 86.0;
 
 /// The light (or dark) themes as preview cards; clicking one chooses it.
+/// Laid out in rows of as many as fit the page (at most three), never
+/// wider than it: a row too wide made the window grow past its title bar.
 fn theme_gallery(ui: &mut egui::Ui, salt: &str, dark: bool, chosen: &mut ThemeId) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
-        for id in ThemeId::ALL.into_iter().filter(|t| t.is_dark() == dark) {
-            ui.push_id((salt, id), |ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(CARD_WIDTH);
-                    if theme_card(ui, id, *chosen == id).clicked() {
-                        *chosen = id;
-                    }
+    const GAP: f32 = 10.0;
+    let page = ui.available_width().min(PAGE_WIDTH);
+    let fit = ((page + GAP) / (CARD_WIDTH + GAP)).floor();
+    let per_row = (fit as usize).clamp(1, 3);
+    let themes: Vec<ThemeId> = ThemeId::ALL
+        .into_iter()
+        .filter(|t| t.is_dark() == dark)
+        .collect();
+    for row in themes.chunks(per_row) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            for id in row {
+                ui.push_id((salt, *id), |ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(CARD_WIDTH, CARD_PICTURE + 24.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(CARD_WIDTH);
+                            if theme_card(ui, *id, *chosen == *id).clicked() {
+                                *chosen = *id;
+                            }
+                        },
+                    );
                 });
-            });
-        }
-    });
+            }
+        });
+        ui.add_space(6.0);
+    }
 }
 
 /// A miniature of the app in a theme: the side bar, a heading, shaded
@@ -1055,8 +1075,16 @@ mod tests {
                 follow_system,
                 ..Prefs::default()
             };
-            theme::test_frame(&ctx, |ui| appearance_section(ui, &mut prefs));
+            let mut width = 0.0;
+            theme::test_frame(&ctx, |ui| {
+                ui.set_max_width(PAGE_WIDTH);
+                appearance_section(ui, &mut prefs);
+                width = ui.min_rect().width();
+            });
             assert_eq!(prefs.theme, ThemeId::Harbor, "drawing chooses nothing");
+            // Regression: four cards in a row made the window grow past its
+            // title bar.
+            assert!(width <= PAGE_WIDTH + 0.5, "{width} wide");
         }
     }
 
