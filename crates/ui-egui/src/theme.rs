@@ -741,7 +741,12 @@ pub(crate) fn apply(ctx: &egui::Context) {
     ctx.set_global_style(style);
     // The default theme and text, and every font's own family, before the
     // first frame.
-    set_theme(ctx, ThemeId::default(), 0, crate::prefs::DEFAULT_STRIPE_GREY);
+    set_theme(
+        ctx,
+        ThemeId::default(),
+        0,
+        crate::prefs::DEFAULT_STRIPE_GREY,
+    );
     set_text(ctx, Font::default(), TextSize::default());
 }
 

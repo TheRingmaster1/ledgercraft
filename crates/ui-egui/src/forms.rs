@@ -1462,7 +1462,9 @@ pub(crate) fn refund(ui: &mut Ui, c: &Company, f: &mut PaymentForm, out: &mut Ve
         None => Vec::new(),
     };
     if f.customer.is_some() && docs.is_empty() {
-        ui.label(RichText::new("This customer has no credit left to refund.").color(theme::muted()));
+        ui.label(
+            RichText::new("This customer has no credit left to refund.").color(theme::muted()),
+        );
     }
     let total = open_docs_grid(
         ui,

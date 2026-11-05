@@ -629,8 +629,8 @@ fn flow_card(ui: &mut Ui, card: &FlowCard, width: f32, out: &mut Vec<Action>) {
                     if i > 0 {
                         ui.label(RichText::new("·").color(theme::muted()));
                     }
-                    let link =
-                        egui::Button::new(RichText::new(*label).color(theme::accent())).frame(false);
+                    let link = egui::Button::new(RichText::new(*label).color(theme::accent()))
+                        .frame(false);
                     if ui
                         .add(link)
                         .on_hover_cursor(egui::CursorIcon::PointingHand)

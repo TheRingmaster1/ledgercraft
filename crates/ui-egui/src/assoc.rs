@@ -71,7 +71,11 @@ mod windows {
             }
         });
         if let Some((ok, message)) = ui.data(|d| d.get_temp::<(bool, String)>(id)) {
-            let colour = if ok { theme::positive() } else { theme::negative() };
+            let colour = if ok {
+                theme::positive()
+            } else {
+                theme::negative()
+            };
             ui.label(RichText::new(message).color(colour));
         }
         ui.label(

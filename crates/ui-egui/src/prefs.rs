@@ -522,7 +522,11 @@ fn text_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
         .show(ui, |ui| {
             ui.set_width(PREVIEW_WIDTH);
             ui.label("Invoice 1001 for Pine Ridge Woodworks: $1,234.56");
-            ui.label(RichText::new("Due in 30 days.").small().color(theme::muted()));
+            ui.label(
+                RichText::new("Due in 30 days.")
+                    .small()
+                    .color(theme::muted()),
+            );
         });
     ui.label(
         RichText::new(
@@ -585,10 +589,18 @@ fn appearance_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
     }
     ui.add_space(4.0);
     if prefs.follow_system {
-        ui.label(RichText::new("When the system is light").small().color(theme::muted()));
+        ui.label(
+            RichText::new("When the system is light")
+                .small()
+                .color(theme::muted()),
+        );
         theme_gallery(ui, "light", false, &mut prefs.theme);
         ui.add_space(6.0);
-        ui.label(RichText::new("When the system is dark").small().color(theme::muted()));
+        ui.label(
+            RichText::new("When the system is dark")
+                .small()
+                .color(theme::muted()),
+        );
         theme_gallery(ui, "dark", true, &mut prefs.dark_theme);
     } else {
         theme_gallery(ui, "all", false, &mut prefs.theme);
@@ -681,10 +693,8 @@ fn theme_gallery(ui: &mut egui::Ui, salt: &str, dark: bool, chosen: &mut ThemeId
 /// outlined and ticked.
 fn theme_card(ui: &mut egui::Ui, id: ThemeId, selected: bool) -> egui::Response {
     let p = id.palette();
-    let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(CARD_WIDTH, CARD_PICTURE),
-        egui::Sense::click(),
-    );
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(CARD_WIDTH, CARD_PICTURE), egui::Sense::click());
     let response = response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(p.blurb);
@@ -706,7 +716,8 @@ fn theme_card(ui: &mut egui::Ui, id: ThemeId, selected: bool) -> egui::Response 
     );
     for i in 0..4 {
         let y = rect.top() + 12.0 + 12.0 * i as f32;
-        let item = egui::Rect::from_min_size(egui::pos2(nav.left() + 5.0, y - 3.0), egui::vec2(26.0, 9.0));
+        let item =
+            egui::Rect::from_min_size(egui::pos2(nav.left() + 5.0, y - 3.0), egui::vec2(26.0, 9.0));
         if i == 1 {
             painter.rect_filled(item, 2.0, p.accent);
         }
@@ -730,7 +741,10 @@ fn theme_card(ui: &mut egui::Ui, id: ThemeId, selected: bool) -> egui::Response 
         }
         let y = top + 4.0;
         bar(
-            egui::Rect::from_min_size(egui::pos2(left, y), egui::vec2(34.0 + 6.0 * (i % 2) as f32, 3.0)),
+            egui::Rect::from_min_size(
+                egui::pos2(left, y),
+                egui::vec2(34.0 + 6.0 * (i % 2) as f32, 3.0),
+            ),
             text,
         );
         let amount = if i == 2 { p.negative } else { text };
@@ -751,12 +765,18 @@ fn theme_card(ui: &mut egui::Ui, id: ThemeId, selected: bool) -> egui::Response 
         egui::StrokeKind::Inside,
     );
     painter.rect_filled(
-        egui::Rect::from_min_size(egui::pos2(left, rect.bottom() - 13.0), egui::vec2(40.0, 6.0)),
+        egui::Rect::from_min_size(
+            egui::pos2(left, rect.bottom() - 13.0),
+            egui::vec2(40.0, 6.0),
+        ),
         2.0,
         p.field,
     );
     painter.rect_stroke(
-        egui::Rect::from_min_size(egui::pos2(left, rect.bottom() - 13.0), egui::vec2(40.0, 6.0)),
+        egui::Rect::from_min_size(
+            egui::pos2(left, rect.bottom() - 13.0),
+            egui::vec2(40.0, 6.0),
+        ),
         2.0,
         egui::Stroke::new(1.0_f32, p.field_border),
         egui::StrokeKind::Inside,
@@ -1026,8 +1046,14 @@ mod tests {
             follow_system: true,
             ..prefs
         };
-        assert_eq!(follow.active_theme(Some(egui::Theme::Dark)), ThemeId::Midnight);
-        assert_eq!(follow.active_theme(Some(egui::Theme::Light)), ThemeId::Meadow);
+        assert_eq!(
+            follow.active_theme(Some(egui::Theme::Dark)),
+            ThemeId::Midnight
+        );
+        assert_eq!(
+            follow.active_theme(Some(egui::Theme::Light)),
+            ThemeId::Meadow
+        );
         assert_eq!(follow.active_theme(None), ThemeId::Meadow);
         // Older or hand-edited files: never a dark theme for light mode.
         let mixed = Prefs {
@@ -1036,7 +1062,10 @@ mod tests {
             follow_system: true,
             ..Prefs::default()
         };
-        assert_eq!(mixed.active_theme(Some(egui::Theme::Light)), ThemeId::Harbor);
+        assert_eq!(
+            mixed.active_theme(Some(egui::Theme::Light)),
+            ThemeId::Harbor
+        );
         assert_eq!(mixed.active_theme(Some(egui::Theme::Dark)), ThemeId::Night);
         // Files from before themes open in Harbor.
         let path = temp_file("themes");
