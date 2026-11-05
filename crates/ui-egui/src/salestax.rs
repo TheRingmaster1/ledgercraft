@@ -85,7 +85,7 @@ fn run(cmd: Command, reset: Reset) -> Action {
 }
 
 fn muted(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).color(theme::MUTED)
+    RichText::new(text.into()).color(theme::muted())
 }
 
 /// A rate as shown in lists, or a dash when none is in force.
@@ -106,7 +106,7 @@ pub(crate) fn group_rate(c: &Company, group: TaxGroupId, date: Date) -> Option<T
 }
 
 pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut SalesTaxState, out: &mut Vec<Action>) {
-    ui.label(RichText::new("Sales Tax").heading().color(theme::ACCENT));
+    ui.label(RichText::new("Sales Tax").heading().color(theme::accent()));
     ui.label(muted(
         "A sales tax is one agency's rate (state, county, city or district) with the dates \
          each rate starts. A tax group is the taxes charged together where you sell; invoices \
@@ -890,7 +890,7 @@ pub(crate) fn import_window(
                 ui.label(
                     RichText::new(format!("Finding the sales tax group for {name}"))
                         .strong()
-                        .color(theme::ACCENT),
+                        .color(theme::accent()),
                 );
             }
             ui.add_space(6.0);
@@ -1004,7 +1004,7 @@ fn ask(
             ui.end_row();
         });
     if let Some(e) = error.as_ref() {
-        ui.label(RichText::new(e.as_str()).color(theme::NEGATIVE));
+        ui.label(RichText::new(e.as_str()).color(theme::negative()));
     }
     ui.add_space(6.0);
     let ready = rates.is_some() && boundary.is_some() && !zip.trim().is_empty();
@@ -1060,7 +1060,7 @@ fn choose(ui: &mut Ui, found: &[Found], zip: &str) -> Option<Step> {
                         }
                     }
                     Err(e) => {
-                        ui.label(RichText::new(e.as_str()).color(theme::NEGATIVE));
+                        ui.label(RichText::new(e.as_str()).color(theme::negative()));
                         ui.label("");
                         ui.label("");
                     }

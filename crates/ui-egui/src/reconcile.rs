@@ -81,13 +81,13 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut ReconcileState, out: &mut V
 }
 
 fn body(ui: &mut Ui, c: &Company, s: &mut ReconcileState, out: &mut Vec<Action>, list_height: f32) {
-    ui.label(RichText::new("Reconcile").heading().color(theme::ACCENT));
+    ui.label(RichText::new("Reconcile").heading().color(theme::accent()));
     ui.label(
         RichText::new(
             "Tick each item that appears on your statement. When the difference is $0.00 \
              the books agree with the bank, and you can reconcile.",
         )
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
     ui.add_space(6.0);
     let before = s.account;
@@ -151,7 +151,7 @@ fn body(ui: &mut Ui, c: &Company, s: &mut ReconcileState, out: &mut Vec<Action>,
     };
 
     let Ok(through) = Date::parse(&s.statement_date) else {
-        ui.label(RichText::new("Enter the statement date as YYYY-MM-DD.").color(theme::NEGATIVE));
+        ui.label(RichText::new("Enter the statement date as YYYY-MM-DD.").color(theme::negative()));
         return;
     };
     let items = c.unreconciled(account, through);
@@ -252,8 +252,8 @@ fn body(ui: &mut Ui, c: &Company, s: &mut ReconcileState, out: &mut Vec<Action>,
             ui.label("Ending balance");
             match &ending {
                 Some(Ok(e)) => amount(ui, money(*e)),
-                Some(Err(_)) => amount(ui, RichText::new("not a number").color(theme::NEGATIVE)),
-                None => amount(ui, RichText::new("—").color(theme::MUTED)),
+                Some(Err(_)) => amount(ui, RichText::new("not a number").color(theme::negative())),
+                None => amount(ui, RichText::new("—").color(theme::muted())),
             }
             ui.end_row();
             ui.label(RichText::new("Difference").strong());
@@ -261,9 +261,9 @@ fn body(ui: &mut Ui, c: &Company, s: &mut ReconcileState, out: &mut Vec<Action>,
                 Some(Ok(e)) => {
                     let difference = e.saturating_sub(cleared_balance);
                     let colour = if difference.is_zero() {
-                        theme::POSITIVE
+                        theme::positive()
                     } else {
-                        theme::NEGATIVE
+                        theme::negative()
                     };
                     amount(ui, money(difference).strong().color(colour));
                 }
@@ -334,24 +334,24 @@ fn guidance(
             "Next: ",
             "find the ending balance printed on your bank or card statement and type it into \
              the Ending balance box at the top of this page.",
-            theme::MUTED,
+            theme::muted(),
         ),
         Some(Err(_)) => (
             "Check the ending balance: ",
             "it should be a number, such as 1234.56.",
-            theme::NEGATIVE,
+            theme::negative(),
         ),
         Some(Ok(_)) if balances => (
             "Done checking: ",
             "the books match your statement. Click Reconcile Now to record it.",
-            theme::POSITIVE,
+            theme::positive(),
         ),
         Some(Ok(_)) => (
             "Next: ",
             "tick each item in the two lists that also appears on your statement. The \
              Difference should reach $0.00. If it will not, look for an amount entered \
              wrongly, an item entered twice, or a bank fee or interest not recorded yet.",
-            theme::MUTED,
+            theme::muted(),
         ),
     };
     ui.horizontal_wrapped(|ui| {
@@ -378,7 +378,7 @@ fn item_list(
         .auto_shrink([false, true])
         .show(ui, |ui| {
             if items.is_empty() {
-                ui.label(RichText::new("Nothing to reconcile.").color(theme::MUTED));
+                ui.label(RichText::new("Nothing to reconcile.").color(theme::muted()));
                 return;
             }
             egui::Grid::new(salt)

@@ -121,7 +121,7 @@ fn body(ui: &mut Ui, c: &Company, s: &mut ImportState, out: &mut Vec<Action>) {
     ui.label(
         RichText::new("Import Bank Transactions")
             .heading()
-            .color(theme::ACCENT),
+            .color(theme::accent()),
     );
     ui.label(
         RichText::new(
@@ -129,7 +129,7 @@ fn body(ui: &mut Ui, c: &Company, s: &mut ImportState, out: &mut Vec<Action>) {
              Each line is matched to a transaction you already recorded, or added as a new \
              one; nothing changes until you click Import.",
         )
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
     ui.add_space(6.0);
 
@@ -143,7 +143,7 @@ fn body(ui: &mut Ui, c: &Company, s: &mut ImportState, out: &mut Vec<Action>) {
             choose_file(c, s, out);
         }
         if !s.file_name.is_empty() {
-            ui.label(RichText::new(s.file_name.as_str()).color(theme::MUTED));
+            ui.label(RichText::new(s.file_name.as_str()).color(theme::muted()));
         }
     });
     let Some(account) = s.account.filter(|a| c.can_reconcile(*a)) else {
@@ -240,7 +240,7 @@ fn lines_table(ui: &mut Ui, c: &Company, s: &mut ImportState) {
             for (i, row) in s.rows.iter_mut().enumerate() {
                 let muted = |text: String| {
                     if row.duplicate || row.choice == Choice::Skip {
-                        RichText::new(text).color(theme::MUTED)
+                        RichText::new(text).color(theme::muted())
                     } else {
                         RichText::new(text)
                     }
@@ -253,7 +253,7 @@ fn lines_table(ui: &mut Ui, c: &Company, s: &mut ImportState) {
                 ui.label(muted(text));
                 money_label(ui, row.line.amount, false);
                 if row.duplicate {
-                    ui.label(RichText::new("Already imported").color(theme::MUTED));
+                    ui.label(RichText::new("Already imported").color(theme::muted()));
                     if wide {
                         ui.label("");
                     }
@@ -353,7 +353,7 @@ fn import_button(
             RichText::new(format!(
                 "Next: choose a category for the {missing} line(s) to add, or set them to Skip."
             ))
-            .color(theme::NEGATIVE),
+            .color(theme::negative()),
         );
     }
     let ready = missing == 0 && matches + adds > 0;
@@ -398,7 +398,7 @@ fn finished(
     out: &mut Vec<Action>,
 ) {
     ui.add_space(8.0);
-    ui.label(RichText::new(done).color(theme::POSITIVE));
+    ui.label(RichText::new(done).color(theme::positive()));
     let balance = s.statement.as_ref().and_then(|st| {
         let amount = st.ending_balance.and_then(|b| c.feed_amount(account, b))?;
         Some((st.balance_date.unwrap_or_else(Date::today), amount))
@@ -442,7 +442,7 @@ fn rules(ui: &mut Ui, c: &Company, out: &mut Vec<Action>) {
     ui.label(
         RichText::new("When a payee contains this text, new lines are added in this category.")
             .small()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     egui::Grid::new("bank_rules")
         .striped(true)

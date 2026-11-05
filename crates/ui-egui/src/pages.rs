@@ -141,7 +141,7 @@ where
         }
     });
     if let Some(text) = &warning {
-        ui.label(RichText::new(format!("⚠ {text}")).color(theme::WARNING));
+        ui.label(RichText::new(format!("⚠ {text}")).color(theme::warning()));
         ui.checkbox(&mut acknowledged, "I understand, merge anyway");
     }
     if merge.is_some() {
@@ -363,7 +363,7 @@ impl Default for ReportState {
 }
 
 fn title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).heading().color(theme::ACCENT));
+    ui.label(RichText::new(text).heading().color(theme::accent()));
     ui.add_space(6.0);
 }
 
@@ -518,10 +518,10 @@ fn card_heading(ui: &mut Ui, title: &str, blurb: &str) {
         RichText::new(title)
             .strong()
             .size(16.0)
-            .color(theme::ACCENT),
+            .color(theme::accent()),
     );
     if !blurb.is_empty() {
-        ui.label(RichText::new(blurb).small().color(theme::MUTED));
+        ui.label(RichText::new(blurb).small().color(theme::muted()));
     }
     ui.add_space(8.0);
 }
@@ -575,7 +575,7 @@ fn flow_card(ui: &mut Ui, card: &FlowCard, width: f32, out: &mut Vec<Action>) {
                 let title = RichText::new(format!("{}*", card.title))
                     .strong()
                     .size(16.0)
-                    .color(theme::ACCENT);
+                    .color(theme::accent());
                 let link = egui::Button::new(title).frame(false);
                 let hover = format!("Open the {}", card_list_name(card));
                 if ui
@@ -586,7 +586,7 @@ fn flow_card(ui: &mut Ui, card: &FlowCard, width: f32, out: &mut Vec<Action>) {
                 {
                     out.push(go.action());
                 }
-                ui.label(RichText::new(card.blurb).small().color(theme::MUTED));
+                ui.label(RichText::new(card.blurb).small().color(theme::muted()));
                 ui.add_space(8.0);
             }
             None => card_heading(ui, card.title, card.blurb),
@@ -605,7 +605,7 @@ fn flow_card(ui: &mut Ui, card: &FlowCard, width: f32, out: &mut Vec<Action>) {
             )
         };
         // Arrows first, so the boxes sit on top of their ends.
-        let stroke = egui::Stroke::new(2.0, theme::MUTED);
+        let stroke = egui::Stroke::new(2.0, theme::muted());
         for &(from, to) in card.arrows {
             if let (Some(a), Some(b)) = (card.steps.get(from), card.steps.get(to)) {
                 flow_arrow(ui.painter(), rect_of(a), rect_of(b), stroke);
@@ -627,10 +627,10 @@ fn flow_card(ui: &mut Ui, card: &FlowCard, width: f32, out: &mut Vec<Action>) {
             ui.horizontal_wrapped(|ui| {
                 for (i, (label, go)) in card.links.iter().enumerate() {
                     if i > 0 {
-                        ui.label(RichText::new("·").color(theme::MUTED));
+                        ui.label(RichText::new("·").color(theme::muted()));
                     }
                     let link =
-                        egui::Button::new(RichText::new(*label).color(theme::ACCENT)).frame(false);
+                        egui::Button::new(RichText::new(*label).color(theme::accent())).frame(false);
                     if ui
                         .add(link)
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -653,7 +653,7 @@ fn flow_card(ui: &mut Ui, card: &FlowCard, width: f32, out: &mut Vec<Action>) {
             // rest of the page.
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(note).small().color(theme::MUTED));
+                    ui.label(RichText::new(note).small().color(theme::muted()));
                 });
             });
         }
@@ -833,7 +833,7 @@ pub(crate) fn accounts(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Ve
                         ui.label(a.number.as_str());
                         let mut name = RichText::new(a.name.as_str());
                         if !a.active {
-                            name = name.color(theme::MUTED).italics();
+                            name = name.color(theme::muted()).italics();
                         }
                         ui.horizontal(|ui| {
                             let depth = u16::try_from(depth).unwrap_or(u16::MAX);
@@ -906,7 +906,7 @@ fn edit_account(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec<Actio
                 field(ui, &mut input.name, 240.0, "");
                 ui.end_row();
                 widgets::hint_label(ui, "Type");
-                ui.label(RichText::new(a.kind.label()).color(theme::MUTED))
+                ui.label(RichText::new(a.kind.label()).color(theme::muted()))
                     .on_hover_text("An account's type cannot change once it is created.");
                 ui.end_row();
                 widgets::hint_label(ui, "Description");
@@ -1083,7 +1083,7 @@ fn list_name(ui: &mut Ui, name: &str, active: bool) {
     if active {
         ui.label(name);
     } else {
-        ui.label(RichText::new(format!("{name} (inactive)")).color(theme::MUTED));
+        ui.label(RichText::new(format!("{name} (inactive)")).color(theme::muted()));
     }
 }
 
@@ -1478,7 +1478,7 @@ fn edit_item(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec<Action>)
             RichText::new(
                 "Changes apply to new invoices; invoices already recorded keep their lines.",
             )
-            .color(theme::MUTED),
+            .color(theme::muted()),
         );
         item_fields(ui, c, "edit_item", input);
         match edit_buttons(ui, x.active) {
@@ -1594,7 +1594,7 @@ pub(crate) fn classes(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec
              Reports > Profit & Loss by Class shows each one's income and expenses. \
              Forms show a Class box once you add one here.",
         )
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
@@ -1615,7 +1615,7 @@ pub(crate) fn classes(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec
     ui.checkbox(&mut s.show_inactive, "Show inactive");
     ui.add_space(6.0);
     if c.classes.is_empty() {
-        ui.label(RichText::new("No classes yet.").color(theme::MUTED));
+        ui.label(RichText::new("No classes yet.").color(theme::muted()));
         return;
     }
     let mut cancel = false;
@@ -1730,7 +1730,7 @@ pub(crate) fn transactions(ui: &mut Ui, c: &Company, out: &mut Vec<Action>) {
                     for t in txns {
                         let muted = |s: String| {
                             if t.voided {
-                                RichText::new(s).color(theme::MUTED).strikethrough()
+                                RichText::new(s).color(theme::muted()).strikethrough()
                             } else {
                                 RichText::new(s)
                             }
@@ -1749,7 +1749,7 @@ pub(crate) fn transactions(ui: &mut Ui, c: &Company, out: &mut Vec<Action>) {
                         widgets::txn_cell(ui, muted(t.memo.clone()), open, out);
                         money_label(ui, t.body.total().unwrap_or(Money::ZERO), false);
                         if t.voided {
-                            ui.label(RichText::new("VOID").color(theme::NEGATIVE));
+                            ui.label(RichText::new("VOID").color(theme::negative()));
                         } else {
                             ui.horizontal(|ui| {
                                 if ui
@@ -1823,7 +1823,7 @@ pub(crate) fn reports(ui: &mut Ui, c: &Company, s: &mut ReportState, out: &mut V
     let (from, to) = match (Date::parse(&s.from), Date::parse(&s.to)) {
         (Ok(f), Ok(t)) => (f, t),
         _ => {
-            ui.label(RichText::new("Enter dates as YYYY-MM-DD.").color(theme::NEGATIVE));
+            ui.label(RichText::new("Enter dates as YYYY-MM-DD.").color(theme::negative()));
             return;
         }
     };

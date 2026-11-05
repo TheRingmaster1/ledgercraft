@@ -182,9 +182,8 @@ tax, and the currency is a display preference for the whole app. The plan:
 * Agent interfaces: JSON control channel and MCP server over the command catalog
 * ~~Encryption at rest~~ (done in 0.2); next: multi-user access through a local server
 * Performance: copy-on-write company state, cached balances
-* Dark theme: a Light / Dark / Follow the system choice in Preferences > General,
-  with dark versions of the palette in theme.rs (the side bar, lists, row
-  shading and amounts)
+* ~~Themes, including dark ones, with a Follow the system choice~~ (done:
+  Preferences > Appearance, six themes)
 * Choose the flowcards on Home: show or hide each one (Customers, Vendors,
   Banking, At A Glance, and any added later) in Preferences, remembered with
   the other preferences, so Home shows only the work you do

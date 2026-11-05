@@ -227,13 +227,13 @@ pub(crate) fn make_recurring_window(
                      follow). The form itself is not saved by this.",
                     m.kind.title().to_lowercase()
                 ))
-                .color(theme::MUTED),
+                .color(theme::muted()),
             );
             ui.add_space(8.0);
             spec_fields(ui, "new", &mut m.input);
             if let Some(e) = &m.error {
                 ui.add_space(4.0);
-                ui.label(RichText::new(e.as_str()).color(theme::NEGATIVE));
+                ui.label(RichText::new(e.as_str()).color(theme::negative()));
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
@@ -273,13 +273,13 @@ fn edit_panel(ui: &mut Ui, c: &Company, s: &mut RecurringState, out: &mut Vec<Ac
     let mut close = false;
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.label(RichText::new(format!("Edit: {}", r.name)).strong());
-        ui.label(RichText::new(describe(c, &r.template)).color(theme::MUTED));
+        ui.label(RichText::new(describe(c, &r.template)).color(theme::muted()));
         ui.label(
             RichText::new(
                 "To change what it enters, enter it once, change it in its form, then \
                  Make Recurring… again and delete this one.",
             )
-            .color(theme::MUTED),
+            .color(theme::muted()),
         );
         ui.add_space(4.0);
         spec_fields(ui, "edit", input);
@@ -322,7 +322,7 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut RecurringState, out: &mut V
     ui.label(
         RichText::new("Recurring Transactions")
             .heading()
-            .color(theme::ACCENT),
+            .color(theme::accent()),
     );
     ui.add_space(6.0);
     ui.label(
@@ -332,11 +332,11 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut RecurringState, out: &mut V
              here and on Home when due; automatic ones are entered when the company is \
              opened on or after their date.",
         )
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
     ui.add_space(6.0);
     if c.recurring.is_empty() {
-        ui.label(RichText::new("No recurring transactions yet.").color(theme::MUTED));
+        ui.label(RichText::new("No recurring transactions yet.").color(theme::muted()));
         return;
     }
     ui.checkbox(&mut s.show_inactive, "Show paused and ended");
@@ -370,7 +370,7 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut RecurringState, out: &mut V
                 if r.active {
                     ui.label(r.name.as_str());
                 } else {
-                    ui.label(RichText::new(format!("{} (paused)", r.name)).color(theme::MUTED));
+                    ui.label(RichText::new(format!("{} (paused)", r.name)).color(theme::muted()));
                 }
                 ui.label(r.template.body.label());
                 ui.label(
@@ -384,20 +384,20 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut RecurringState, out: &mut V
                 ui.label(r.schedule());
                 match r.next() {
                     Some(next) if r.is_due(today) => {
-                        ui.label(RichText::new(format!("{next} · due")).color(theme::WARNING));
+                        ui.label(RichText::new(format!("{next} · due")).color(theme::warning()));
                     }
                     Some(next) => {
                         ui.label(next.to_string());
                     }
                     None => {
-                        ui.label(RichText::new("Ended").color(theme::MUTED));
+                        ui.label(RichText::new("Ended").color(theme::muted()));
                     }
                 }
                 let mode = match r.mode {
                     RecurringMode::Remind => "Reminder",
                     RecurringMode::Automatic => "Automatic",
                 };
-                ui.label(RichText::new(mode).color(theme::MUTED));
+                ui.label(RichText::new(mode).color(theme::muted()));
                 ui.horizontal(|ui| {
                     let open = r.active && r.next().is_some();
                     if ui
@@ -459,7 +459,7 @@ pub(crate) fn due_banner(ui: &mut Ui, c: &Company, out: &mut Vec<Action>) {
         format!("{due} recurring transactions are due: enter or skip them")
     };
     ui.horizontal(|ui| {
-        ui.label(RichText::new("●").color(theme::WARNING));
+        ui.label(RichText::new("●").color(theme::warning()));
         if ui.link(text).clicked() {
             out.push(Action::Go(crate::Page::Recurring));
         }
@@ -476,7 +476,7 @@ pub(crate) fn entering_banner(ui: &mut Ui, c: &Company, id: RecurringId) -> bool
     };
     let mut stop = false;
     egui::Frame::group(ui.style())
-        .fill(theme::ACCENT_SOFT)
+        .fill(theme::accent_soft())
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 let next = r.next().map_or_else(String::new, |d| format!(" due {d}"));

@@ -121,6 +121,8 @@ pub struct LedgerApp {
     title: String,
     /// The font and size last applied, so fonts are rebuilt only on a change.
     applied_text: Option<(theme::Font, theme::TextSize)>,
+    /// The theme, text darkness and row shading last applied.
+    applied_theme: Option<(theme::ThemeId, u8, u8)>,
     /// Scale the window size limits were last set for (0 = not yet).
     window_scale: f32,
 }
@@ -243,6 +245,7 @@ impl LedgerApp {
             title: String::new(),
             window_scale: 0.0,
             applied_text: None,
+            applied_theme: None,
         }
     }
 
@@ -277,8 +280,10 @@ impl LedgerApp {
         self.window_scale = scale;
     }
 
-    /// Row Shading applies to every striped list in the app: egui's striped
-    /// grids take their colour from `faint_bg_color` (and nothing else does).
+    /// The theme, text darkness and Row Shading apply to the whole app
+    /// (egui's striped grids take their colour from `faint_bg_color`), and
+    /// are set again only when one of them, or the system's light or dark
+    /// mode while following it, changes.
     fn apply_prefs(&mut self, ctx: &egui::Context) {
         crate::currency::set(self.prefs.currency);
         let text = (self.prefs.font, self.prefs.text_size);
@@ -286,17 +291,18 @@ impl LedgerApp {
             theme::set_text(ctx, text.0, text.1);
             self.applied_text = Some(text);
         }
-        let ink = theme::text_colour(self.prefs.text_grey);
-        if ctx.global_style().visuals.override_text_color != Some(ink) {
-            ctx.global_style_mut(|s| s.visuals.override_text_color = Some(ink));
+        let look = (
+            self.prefs.active_theme(ctx.system_theme()),
+            self.prefs.text_grey,
+            self.prefs.stripe_grey_clamped(),
+        );
+        if self.applied_theme != Some(look) {
+            theme::set_theme(ctx, look.0, look.1, look.2);
+            self.applied_theme = Some(look);
         }
         let hinting = self.prefs.hinting;
         if ctx.global_style().visuals.text_options.font_hinting != hinting {
             ctx.global_style_mut(|s| s.visuals.text_options.font_hinting = hinting);
-        }
-        let stripe = self.prefs.stripe();
-        if ctx.global_style().visuals.faint_bg_color != stripe {
-            ctx.global_style_mut(|s| s.visuals.faint_bg_color = stripe);
         }
     }
 
@@ -1095,14 +1101,14 @@ impl LedgerApp {
         egui::CentralPanel::default().show(ui, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(ui.available_height() * 0.25);
-                ui.label(RichText::new("Locked").heading().color(theme::ACCENT));
+                ui.label(RichText::new("Locked").heading().color(theme::accent()));
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(
                         "The company was locked after a while without use. Type its password \
                          to carry on where you left off; unsaved changes are kept.",
                     )
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
                 );
                 ui.add_space(10.0);
                 let field = crate::security::password_field(
@@ -1121,7 +1127,7 @@ impl LedgerApp {
                 }
                 if let Some(e) = &self.unlock_error {
                     ui.add_space(6.0);
-                    ui.label(RichText::new(e.as_str()).color(theme::NEGATIVE));
+                    ui.label(RichText::new(e.as_str()).color(theme::negative()));
                 }
             });
         });
@@ -1568,7 +1574,7 @@ impl LedgerApp {
         egui::Panel::left("nav")
             .resizable(false)
             .exact_size(190.0)
-            .frame(egui::Frame::NONE.fill(theme::NAV_BG).inner_margin(10.0))
+            .frame(egui::Frame::NONE.fill(theme::nav_bg()).inner_margin(10.0))
             .show_collapsible(ui, &mut open, |ui| {
                 theme::nav_visuals(ui);
                 ui.horizontal(|ui| {
@@ -1576,11 +1582,11 @@ impl LedgerApp {
                         RichText::new("LedgerCraft")
                             .size(20.0)
                             .strong()
-                            .color(theme::NAV_TEXT),
+                            .color(theme::nav_text()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let size = egui::vec2(22.0, 17.0);
-                        if widgets::sidebar_toggle(ui, size, theme::NAV_TEXT, true)
+                        if widgets::sidebar_toggle(ui, size, theme::nav_text(), true)
                             .on_hover_text("Hide side bar (Ctrl+B)")
                             .clicked()
                         {
@@ -1604,7 +1610,7 @@ impl LedgerApp {
                 ];
                 for (label, page) in items {
                     let selected = self.page == page;
-                    let text = RichText::new(label).size(15.0).color(theme::NAV_TEXT);
+                    let text = RichText::new(label).size(15.0).color(theme::nav_text());
                     if ui
                         .selectable_label(selected, text)
                         .on_hover_text(page.hint())
@@ -1614,7 +1620,7 @@ impl LedgerApp {
                     }
                 }
                 ui.add_space(16.0);
-                ui.label(RichText::new("Create").color(theme::NAV_TEXT).small());
+                ui.label(RichText::new("Create").color(theme::nav_text()).small());
                 // The everyday forms only; the rest are in the menus and on Home.
                 for kind in [
                     FormKind::Invoice,
@@ -1625,7 +1631,7 @@ impl LedgerApp {
                     FormKind::Deposit,
                 ] {
                     let selected = self.page == Page::Form(kind);
-                    let text = RichText::new(kind.title()).color(theme::NAV_TEXT);
+                    let text = RichText::new(kind.title()).color(theme::nav_text());
                     if ui
                         .selectable_label(selected, text)
                         .on_hover_text(kind.hint())
@@ -1634,7 +1640,7 @@ impl LedgerApp {
                         self.page = Page::Form(kind);
                     }
                 }
-                let text = RichText::new("Create Statement…").color(theme::NAV_TEXT);
+                let text = RichText::new("Create Statement…").color(theme::nav_text());
                 if ui
                     .selectable_label(self.statement.is_some(), text)
                     .on_hover_text("Save a customer's statement for a period as a PDF.")
@@ -1688,7 +1694,7 @@ impl LedgerApp {
                 egui::Layout::right_to_left(egui::Align::Center),
                 |ui| {
                     let label = ui.add(
-                        egui::Label::new(RichText::new(text).color(theme::MUTED))
+                        egui::Label::new(RichText::new(text).color(theme::muted()))
                             .wrap_mode(egui::TextWrapMode::Truncate),
                     );
                     if let Some(full) = full_path {
@@ -1700,9 +1706,9 @@ impl LedgerApp {
             // The message takes whatever is left, from the left edge.
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let color = if self.status_is_error {
-                    theme::NEGATIVE
+                    theme::negative()
                 } else {
-                    theme::MUTED
+                    theme::muted()
                 };
                 ui.add(
                     egui::Label::new(RichText::new(self.status.as_str()).color(color))
@@ -2043,7 +2049,7 @@ impl LedgerApp {
                      Intuit Inc. QuickBooks is a trademark of Intuit Inc.",
                 )
                 .small()
-                .color(theme::MUTED),
+                .color(theme::muted()),
             );
             });
         self.show_about = open;

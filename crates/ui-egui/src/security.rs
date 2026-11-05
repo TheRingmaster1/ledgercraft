@@ -130,11 +130,11 @@ pub(crate) fn confirm_field(ui: &mut egui::Ui, confirm: &mut String, password: &
                 ui.label(
                     RichText::new("Doesn't match")
                         .small()
-                        .color(theme::NEGATIVE),
+                        .color(theme::negative()),
                 );
             }
             Some(true) => {
-                ui.label(RichText::new("Matches").small().color(theme::POSITIVE));
+                ui.label(RichText::new("Matches").small().color(theme::positive()));
             }
             None => {}
         }
@@ -168,12 +168,12 @@ pub(crate) fn strength_meter(ui: &mut egui::Ui, strength: Option<Strength>) {
         Strength::TooShort { chars } => (
             0,
             format!("Too short: {chars} of {MIN_PASSWORD_CHARS} characters"),
-            theme::NEGATIVE,
+            theme::negative(),
         ),
-        Strength::Score(score @ (0 | 1)) => (score, "Too easy to guess".into(), theme::NEGATIVE),
-        Strength::Score(2) => (2, "Weak".into(), theme::WARNING),
-        Strength::Score(3) => (3, "Good".into(), theme::POSITIVE),
-        Strength::Score(score) => (score, "Strong".into(), theme::POSITIVE),
+        Strength::Score(score @ (0 | 1)) => (score, "Too easy to guess".into(), theme::negative()),
+        Strength::Score(2) => (2, "Weak".into(), theme::warning()),
+        Strength::Score(3) => (3, "Good".into(), theme::positive()),
+        Strength::Score(score) => (score, "Strong".into(), theme::positive()),
     };
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(160.0, 8.0), egui::Sense::hover());
@@ -189,7 +189,7 @@ pub(crate) fn strength_meter(ui: &mut egui::Ui, strength: Option<Strength>) {
             let fill = if i < score.max(1) {
                 colour
             } else {
-                theme::TRACK
+                theme::track()
             };
             ui.painter().rect_filled(piece, 2.0, fill);
         }
@@ -205,7 +205,7 @@ pub(crate) fn passphrase_tip(ui: &mut egui::Ui) {
              (\"maple trumpet orbit gravel\") are strong and easy to remember."
         ))
         .small()
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
 }
 
@@ -217,7 +217,7 @@ pub(crate) fn forgotten_password_note(ui: &mut egui::Ui) {
              team: there is no recovery. Keep it in a password manager.",
         )
         .small()
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
 }
 
@@ -281,7 +281,7 @@ pub(crate) fn unlock_window(ctx: &egui::Context, form: &mut UnlockForm) -> Optio
             }
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if let Some(error) = &form.error {
-                ui.label(RichText::new(error.as_str()).color(theme::NEGATIVE));
+                ui.label(RichText::new(error.as_str()).color(theme::negative()));
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -418,7 +418,7 @@ pub(crate) fn password_window(
                 forgotten_password_note(ui);
             }
             if let Some(error) = &form.error {
-                ui.label(RichText::new(error.as_str()).color(theme::NEGATIVE));
+                ui.label(RichText::new(error.as_str()).color(theme::negative()));
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -497,7 +497,7 @@ pub(crate) fn upgrade_window(ctx: &egui::Context, file_name: &str) -> Option<Upg
             ui.label(
                 RichText::new("You can do this any time with File > Password….")
                     .small()
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
             );
         });
     if !open {

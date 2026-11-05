@@ -24,7 +24,7 @@ pub(crate) fn section(ui: &mut egui::Ui) {
             "Double-clicking .lcbooks company files will open LedgerCraft once the macOS \
              package is available."
         };
-        ui.label(RichText::new(text).color(theme::MUTED));
+        ui.label(RichText::new(text).color(theme::muted()));
     }
 }
 
@@ -71,7 +71,7 @@ mod windows {
             }
         });
         if let Some((ok, message)) = ui.data(|d| d.get_temp::<(bool, String)>(id)) {
-            let colour = if ok { theme::POSITIVE } else { theme::NEGATIVE };
+            let colour = if ok { theme::positive() } else { theme::negative() };
             ui.label(RichText::new(message).color(colour));
         }
         ui.label(
@@ -80,7 +80,7 @@ mod windows {
                  or build it somewhere else, click the button again.",
             )
             .small()
-            .color(theme::MUTED),
+            .color(theme::muted()),
         );
     }
 

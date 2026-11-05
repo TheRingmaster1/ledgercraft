@@ -901,20 +901,26 @@ const LESSONS: &[Lesson] = &[
                  effect straight away.",
             ),
             Bullets(&[
-                "General: Row Shading (how strongly alternate rows in lists and reports are \
-                 shaded), Open Menus On Hover (open the top menus by resting the mouse on \
+                "General: Open Menus On Hover (open the top menus by resting the mouse on \
                  them) and Open The Last Company At Startup. Reset To Default puts these \
                  back.",
+                "Appearance: the colour theme. Click a preview to switch: Harbor (the \
+                 classic blue), Sandstone, Meadow and High Contrast are light; Night and \
+                 Midnight are dark. Tick \"Match the system's light or dark mode\" to \
+                 choose one theme for each and follow Windows or Linux as it switches. Row \
+                 Shading sets how strongly alternate rows in lists and reports are \
+                 shaded. Printed invoices and reports keep their own look.",
                 "Currency: the symbol shown with every amount ($, €, £ and others), in the \
                  app and in Excel exports. It changes how amounts look, not their value.",
                 "Text: the font and size (Standard, Larger or Largest) for the whole app, \
                  with a preview. Each font's name in the list is shown in that font. \
-                 Darkness softens the text colour, which makes heavy fonts look lighter, \
+                 Contrast softens the text colour, which makes heavy fonts look lighter, \
                  and Hinting sharpens letters (turn it off for smoother text). Inter Light, Inter and Classic come with LedgerCraft; \
                  fonts already on your computer (such as Segoe UI or Calibri on Windows, \
                  DejaVu Sans or Noto Sans on Linux) are listed under \"On this computer\".",
-                "Files (Windows): make double-clicking a .lcbooks file open it in \
-                 LedgerCraft.",
+                "Files: daily backups, and (on Windows) making double-clicking a .lcbooks \
+                 file open it in LedgerCraft.",
+                "Security: how long a password-protected company waits before it locks.",
             ]),
             Heading("Seeing this again"),
             Text(
@@ -1101,7 +1107,7 @@ fn lesson_list(ui: &mut egui::Ui, state: &mut Tutorial, height: f32) {
 }
 
 fn lesson_body(ui: &mut egui::Ui, lesson: &Lesson) -> Option<Target> {
-    ui.label(RichText::new(lesson.title).heading().color(theme::ACCENT));
+    ui.label(RichText::new(lesson.title).heading().color(theme::accent()));
     ui.add_space(6.0);
     for block in lesson.blocks {
         match block {
@@ -1110,7 +1116,7 @@ fn lesson_body(ui: &mut egui::Ui, lesson: &Lesson) -> Option<Target> {
             }
             Heading(h) => {
                 ui.add_space(4.0);
-                ui.label(RichText::new(*h).strong().size(15.0).color(theme::ACCENT));
+                ui.label(RichText::new(*h).strong().size(15.0).color(theme::accent()));
             }
             Steps(steps) => {
                 for (i, step) in steps.iter().enumerate() {
@@ -1131,7 +1137,7 @@ fn lesson_body(ui: &mut egui::Ui, lesson: &Lesson) -> Option<Target> {
             Tip(t) => {
                 ui.add_space(2.0);
                 egui::Frame::NONE
-                    .fill(theme::ACCENT_SOFT)
+                    .fill(theme::accent_soft())
                     .corner_radius(4.0)
                     .inner_margin(8.0)
                     .show(ui, |ui| {

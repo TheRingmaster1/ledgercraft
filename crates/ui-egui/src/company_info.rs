@@ -54,7 +54,7 @@ fn logo_texture(ctx: &egui::Context, bytes: &[u8]) -> Option<egui::TextureHandle
 /// enlarged.
 fn logo_preview(ui: &mut egui::Ui, bytes: &[u8]) {
     let Some(texture) = logo_texture(ui.ctx(), bytes) else {
-        ui.label(RichText::new("The logo cannot be shown here.").color(theme::MUTED));
+        ui.label(RichText::new("The logo cannot be shown here.").color(theme::muted()));
         return;
     };
     let natural = texture.size_vec2();
@@ -177,7 +177,7 @@ pub(crate) fn window(
         .show(ctx, |ui| {
             ui.label(
                 RichText::new("Your company's name and the contact details printed on invoices.")
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
             );
             ui.add_space(6.0);
             egui::Grid::new("company_info_form")
@@ -219,7 +219,7 @@ pub(crate) fn window(
             ui.label(RichText::new("Printed documents").strong());
             ui.label(
                 RichText::new("Invoices, sales receipts, credit memos and statements.")
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
             );
             ui.add_space(4.0);
             egui::Grid::new("company_print")
@@ -236,7 +236,7 @@ pub(crate) fn window(
                                         .on_hover_text(t.description());
                                 }
                             });
-                        ui.label(RichText::new(form.template.description()).color(theme::MUTED));
+                        ui.label(RichText::new(form.template.description()).color(theme::muted()));
                     });
                     ui.end_row();
                     ui.label("Logo");
@@ -244,7 +244,7 @@ pub(crate) fn window(
                         if form.logo.is_some() {
                             ui.label(form.logo_note.as_str());
                         } else {
-                            ui.label(RichText::new("None").color(theme::MUTED));
+                            ui.label(RichText::new("None").color(theme::muted()));
                         }
                         if ui
                             .button("Choose…")
@@ -267,7 +267,7 @@ pub(crate) fn window(
                 });
             if let Some(e) = &form.error {
                 ui.add_space(4.0);
-                ui.label(RichText::new(e.as_str()).color(theme::NEGATIVE));
+                ui.label(RichText::new(e.as_str()).color(theme::negative()));
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {

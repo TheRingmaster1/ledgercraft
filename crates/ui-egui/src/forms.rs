@@ -513,17 +513,17 @@ fn header(ui: &mut Ui, kind: FormKind, editing: Option<TxnId>) {
         ui.label(
             RichText::new(format!("Edit {}", kind.title()))
                 .heading()
-                .color(theme::ACCENT),
+                .color(theme::accent()),
         );
         ui.label(
             RichText::new(
                 "You are changing a transaction that is already recorded. Save Changes \
                  replaces it; Edit > Undo puts the original back.",
             )
-            .color(theme::MUTED),
+            .color(theme::muted()),
         );
     } else {
-        ui.label(RichText::new(kind.title()).heading().color(theme::ACCENT));
+        ui.label(RichText::new(kind.title()).heading().color(theme::accent()));
     }
     ui.add_space(6.0);
 }
@@ -839,12 +839,12 @@ fn sales_form(
     });
     class_choice(ui, c, &mut f.class);
     if kind == FormKind::SalesReceipt && f.customer.is_none() {
-        ui.label(RichText::new("A walk-in sale needs no customer.").color(theme::MUTED));
+        ui.label(RichText::new("A walk-in sale needs no customer.").color(theme::muted()));
     }
     if let Some(cust) = f.customer.and_then(|id| c.customer(id)) {
         let addr = cust.contact.address.lines().join(", ");
         if !addr.is_empty() {
-            ui.label(RichText::new(format!("Bill to: {addr}")).color(theme::MUTED));
+            ui.label(RichText::new(format!("Bill to: {addr}")).color(theme::muted()));
         }
     }
     if kind == FormKind::Invoice {
@@ -852,7 +852,7 @@ fn sales_form(
             let text = format!("Ship to: {}", ship.lines().join(", "));
             let mut clear = false;
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(text).color(theme::MUTED));
+                ui.label(RichText::new(text).color(theme::muted()));
                 clear = ui
                     .small_button("Bill-to address")
                     .on_hover_text("Ship to the customer's own address instead")
@@ -945,7 +945,7 @@ fn sales_form(
                         ui.label(
                             RichText::new("check qty / rate")
                                 .small()
-                                .color(theme::NEGATIVE),
+                                .color(theme::negative()),
                         );
                     }
                 }
@@ -1031,7 +1031,7 @@ fn tax_choice(ui: &mut Ui, c: &Company, f: &mut InvoiceForm) {
             } else {
                 format!("This customer is tax-exempt ({}).", x.tax.exemption)
             };
-            ui.label(RichText::new(note).color(theme::MUTED));
+            ui.label(RichText::new(note).color(theme::muted()));
         }
     });
 }
@@ -1057,7 +1057,7 @@ fn invoice_totals(
                 for l in &tax.lines {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
-                            RichText::new(format!("{} {}", l.name, l.rate)).color(theme::MUTED),
+                            RichText::new(format!("{} {}", l.name, l.rate)).color(theme::muted()),
                         );
                         ui.label(currency::format(l.amount));
                     });
@@ -1073,16 +1073,16 @@ fn invoice_totals(
                             currency::format(tax_total),
                             currency::format(tax_total),
                         ))
-                        .color(theme::NEGATIVE),
+                        .color(theme::negative()),
                     );
                 }
             }
             Err(e) => {
-                ui.label(RichText::new(e.to_string()).color(theme::NEGATIVE));
+                ui.label(RichText::new(e.to_string()).color(theme::negative()));
             }
         },
         Err(_) => {
-            ui.label(RichText::new("Enter the date to work out the tax.").color(theme::MUTED));
+            ui.label(RichText::new("Enter the date to work out the tax.").color(theme::muted()));
         }
     }
     let total = subtotal.saturating_add(tax_total);
@@ -1124,13 +1124,13 @@ fn credit_applications(ui: &mut Ui, c: &Company, f: &mut InvoiceForm, credit: Mo
             "That applies {} more than the credit.",
             currency::format(left.saturating_neg())
         ))
-        .color(theme::NEGATIVE)
+        .color(theme::negative())
     } else {
         RichText::new(format!(
             "Credit left for later invoices or a refund: {}",
             currency::format(left)
         ))
-        .color(theme::MUTED)
+        .color(theme::muted())
     };
     ui.label(text);
 }
@@ -1419,7 +1419,7 @@ pub(crate) fn refund(ui: &mut Ui, c: &Company, f: &mut PaymentForm, out: &mut Ve
             "Pays a customer back from their credit memos' credit, by check, card or \
              transfer. To give credit instead, apply the credit memo to an invoice.",
         )
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
     if f.account.is_none() {
         f.account = c.first_account_of(AccountType::Bank);
@@ -1462,7 +1462,7 @@ pub(crate) fn refund(ui: &mut Ui, c: &Company, f: &mut PaymentForm, out: &mut Ve
         None => Vec::new(),
     };
     if f.customer.is_some() && docs.is_empty() {
-        ui.label(RichText::new("This customer has no credit left to refund.").color(theme::MUTED));
+        ui.label(RichText::new("This customer has no credit left to refund.").color(theme::muted()));
     }
     let total = open_docs_grid(
         ui,
@@ -1541,7 +1541,7 @@ fn open_docs_grid(
 ) -> Money {
     ui.add_space(8.0);
     if docs.is_empty() {
-        ui.label(RichText::new("Nothing open.").color(theme::MUTED));
+        ui.label(RichText::new("Nothing open.").color(theme::muted()));
         ui.add_space(8.0);
         return Money::ZERO;
     }
@@ -1979,10 +1979,10 @@ pub(crate) fn journal(ui: &mut Ui, c: &Company, f: &mut JournalForm, out: &mut V
         if debits.is_zero() && credits.is_zero() {
             // Nothing entered yet: say nothing rather than "Balanced".
         } else if diff.is_zero() {
-            ui.label(RichText::new("Balanced").color(theme::POSITIVE));
+            ui.label(RichText::new("Balanced").color(theme::positive()));
         } else {
             let off = format!("Out of balance by {}", currency::format(diff.abs()));
-            ui.label(RichText::new(off).color(theme::NEGATIVE));
+            ui.label(RichText::new(off).color(theme::negative()));
         }
     });
     let (save, clear, memo) = footer_recurring(ui, f.editing);

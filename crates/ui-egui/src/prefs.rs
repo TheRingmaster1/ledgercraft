@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::currency::Currency;
-use crate::theme::{self, Font, TextSize};
+use crate::theme::{self, Font, TextSize, ThemeId};
 
 const FILE_NAME: &str = "preferences.json";
 /// Far more than any preferences file needs; anything bigger is not ours.
@@ -22,7 +22,7 @@ const MAX_BYTES: u64 = 64 * 1024;
 /// Darker than this and the black row text gets hard to read.
 pub(crate) const STRIPE_GREY_RANGE: std::ops::RangeInclusive<u8> = 160..=250;
 /// The default shading: the middle of the picker's range.
-const DEFAULT_STRIPE_GREY: u8 =
+pub(crate) const DEFAULT_STRIPE_GREY: u8 =
     ((*STRIPE_GREY_RANGE.start() as u16 + *STRIPE_GREY_RANGE.end() as u16) / 2) as u8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +52,12 @@ pub(crate) struct Prefs {
     /// Lock a password-protected company after this many minutes without
     /// use (0: never).
     pub(crate) lock_minutes: u16,
+    /// The colour theme; while following the system, the one for light mode.
+    pub(crate) theme: ThemeId,
+    /// Switch between `theme` and `dark_theme` as the system's light or dark
+    /// mode changes.
+    pub(crate) follow_system: bool,
+    pub(crate) dark_theme: ThemeId,
 }
 
 /// The lock after inactivity when nothing is chosen, and the choices offered.
@@ -84,26 +90,55 @@ impl Default for Prefs {
             hinting: true,
             backups: DEFAULT_BACKUPS,
             lock_minutes: DEFAULT_LOCK_MINUTES,
+            theme: ThemeId::default(),
+            follow_system: false,
+            dark_theme: ThemeId::Night,
         }
     }
 }
 
 impl Prefs {
+    /// The shaded rows' colour in the theme in use.
     pub(crate) fn stripe(&self) -> Color32 {
-        let grey = self
-            .stripe_grey
-            .clamp(*STRIPE_GREY_RANGE.start(), *STRIPE_GREY_RANGE.end());
-        Color32::from_gray(grey)
+        theme::stripe_colour(theme::palette(), self.stripe_grey_clamped())
     }
 
-    /// General's Reset To Default: the row shading, Open Menus On Hover and
-    /// Open The Last Company go back to their defaults; the tutorial setting
-    /// is left as it is.
+    pub(crate) fn stripe_grey_clamped(&self) -> u8 {
+        self.stripe_grey
+            .clamp(*STRIPE_GREY_RANGE.start(), *STRIPE_GREY_RANGE.end())
+    }
+
+    /// The theme to show: the chosen one, or while following the system,
+    /// the light or dark one for the mode the system is in (light when the
+    /// system does not say).
+    pub(crate) fn active_theme(&self, system: Option<egui::Theme>) -> ThemeId {
+        if !self.follow_system {
+            return self.theme;
+        }
+        match system {
+            Some(egui::Theme::Dark) if self.dark_theme.is_dark() => self.dark_theme,
+            Some(egui::Theme::Dark) => ThemeId::Night,
+            _ if !self.theme.is_dark() => self.theme,
+            _ => ThemeId::default(),
+        }
+    }
+
+    /// General's Reset To Default: Open Menus On Hover and Open The Last
+    /// Company go back to their defaults; the tutorial setting is left as
+    /// it is.
     pub(crate) fn reset_global(&mut self) {
         let defaults = Self::default();
-        self.stripe_grey = defaults.stripe_grey;
         self.hover_menus = defaults.hover_menus;
         self.reopen_last = defaults.reopen_last;
+    }
+
+    /// Appearance's Reset To Default: the theme and the row shading.
+    pub(crate) fn reset_appearance(&mut self) {
+        let defaults = Self::default();
+        self.theme = defaults.theme;
+        self.follow_system = defaults.follow_system;
+        self.dark_theme = defaults.dark_theme;
+        self.stripe_grey = defaults.stripe_grey;
     }
 
     /// The saved preferences, or the defaults if there are none or they
@@ -197,6 +232,7 @@ const PREVIEW_WIDTH: f32 = 280.0;
 pub(crate) enum PrefsPage {
     #[default]
     General,
+    Appearance,
     Currency,
     Text,
     Files,
@@ -204,8 +240,9 @@ pub(crate) enum PrefsPage {
 }
 
 impl PrefsPage {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::General,
+        Self::Appearance,
         Self::Currency,
         Self::Text,
         Self::Files,
@@ -215,6 +252,7 @@ impl PrefsPage {
     fn label(self) -> &'static str {
         match self {
             Self::General => "General",
+            Self::Appearance => "Appearance",
             Self::Currency => "Currency",
             Self::Text => "Text",
             Self::Files => "Files",
@@ -225,7 +263,8 @@ impl PrefsPage {
     /// The line under the page title.
     fn summary(self) -> &'static str {
         match self {
-            Self::General => "Row shading, menus and what happens at startup.",
+            Self::General => "Menus, and what happens at startup.",
+            Self::Appearance => "The colour theme, light or dark, and row shading.",
             Self::Currency => "How amounts are shown.",
             Self::Text => "The font and size of all text.",
             Self::Files => "Daily backups, and opening company files by double-clicking them.",
@@ -265,14 +304,15 @@ pub(crate) fn window(ctx: &egui::Context, open: &mut bool, prefs: &mut Prefs) {
                     // window (after the list, the gap and egui's spacing), so
                     // the window never grows past its title bar.
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new(page.label()).heading().color(theme::ACCENT));
-                    ui.label(RichText::new(page.summary()).small().color(theme::MUTED));
+                    ui.label(RichText::new(page.label()).heading().color(theme::accent()));
+                    ui.label(RichText::new(page.summary()).small().color(theme::muted()));
                     ui.separator();
                     egui::ScrollArea::vertical()
                         .id_salt("prefs_scroll")
                         .auto_shrink(false)
                         .show(ui, |ui| match page {
                             PrefsPage::General => general_section(ui, prefs),
+                            PrefsPage::Appearance => appearance_section(ui, prefs),
                             PrefsPage::Currency => currency_section(ui, prefs),
                             PrefsPage::Text => text_section(ui, prefs),
                             PrefsPage::Files => files_section(ui, prefs),
@@ -290,7 +330,7 @@ fn page_list(ui: &mut egui::Ui, page: &mut PrefsPage) {
     let margin = 8.0;
     let inner = egui::vec2(LIST_WIDTH - 2.0 * margin, WINDOW_SIZE.y - 2.0 * margin);
     egui::Frame::NONE
-        .fill(theme::NAV_BG)
+        .fill(theme::nav_bg())
         .corner_radius(4.0)
         .inner_margin(margin)
         .show(ui, |ui| {
@@ -302,7 +342,7 @@ fn page_list(ui: &mut egui::Ui, page: &mut PrefsPage) {
                     theme::nav_visuals(ui);
                     ui.spacing_mut().item_spacing.y = 4.0;
                     for p in PrefsPage::ALL {
-                        let text = RichText::new(p.label()).size(15.0).color(theme::NAV_TEXT);
+                        let text = RichText::new(p.label()).size(15.0).color(theme::nav_text());
                         let item = ui
                             .add_sized([inner.x, 34.0], egui::Button::selectable(*page == p, text));
                         if item.clicked() {
@@ -345,7 +385,7 @@ fn files_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
              To go back to one, use File > Open a Backup…",
         )
         .small()
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
     ui.add_space(10.0);
     ui.label(RichText::new("Opening company files").strong());
@@ -376,7 +416,7 @@ fn security_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
              password are never locked: there is no password to unlock them with.",
         )
         .small()
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
     ui.add_space(10.0);
     ui.label(RichText::new("File names").strong());
@@ -387,7 +427,7 @@ fn security_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
              private, save it under a neutral name such as \"Books.lcbooks\".",
         )
         .small()
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
 }
 
@@ -421,7 +461,7 @@ fn text_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
                     ui.label(
                         RichText::new("Included with LedgerCraft")
                             .small()
-                            .color(theme::MUTED),
+                            .color(theme::muted()),
                     );
                     for font in Font::BUNDLED {
                         let name = in_font(font, font.label().to_string());
@@ -433,7 +473,7 @@ fn text_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
                         ui.label(
                             RichText::new("On this computer")
                                 .small()
-                                .color(theme::MUTED),
+                                .color(theme::muted()),
                         );
                         for font in installed {
                             let name = in_font(*font, font.label().to_string());
@@ -449,16 +489,17 @@ fn text_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
                 }
             });
             ui.end_row();
-            ui.label("Darkness").on_hover_text(
-                "Softer text makes heavy fonts such as Verdana, Tahoma and Arial look lighter.",
+            ui.label("Contrast").on_hover_text(
+                "Softer text makes heavy fonts such as Verdana, Tahoma and Arial look lighter \
+                 (on dark themes, less bright).",
             );
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Darker").small().color(theme::MUTED));
+                ui.label(RichText::new("Strongest").small().color(theme::muted()));
                 ui.add(
                     egui::Slider::new(&mut prefs.text_grey, theme::TEXT_GREY_RANGE)
                         .show_value(false),
                 );
-                ui.label(RichText::new("Softer").small().color(theme::MUTED));
+                ui.label(RichText::new("Softer").small().color(theme::muted()));
                 if ui
                     .add_enabled(prefs.text_grey != 0, egui::Button::new("Default"))
                     .clicked()
@@ -476,12 +517,12 @@ fn text_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
         });
     ui.add_space(4.0);
     egui::Frame::NONE
-        .stroke(egui::Stroke::new(1.0_f32, theme::MUTED))
+        .stroke(egui::Stroke::new(1.0_f32, theme::muted()))
         .inner_margin(6.0)
         .show(ui, |ui| {
             ui.set_width(PREVIEW_WIDTH);
             ui.label("Invoice 1001 for Pine Ridge Woodworks: $1,234.56");
-            ui.label(RichText::new("Due in 30 days.").small().color(theme::MUTED));
+            ui.label(RichText::new("Due in 30 days.").small().color(theme::muted()));
         });
     ui.label(
         RichText::new(
@@ -490,7 +531,7 @@ fn text_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
              LedgerCraft 0.2 looked.",
         )
         .small()
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
 }
 
@@ -521,21 +562,59 @@ fn currency_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
              kept in.",
         )
         .small()
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
 }
 
-/// General preferences: the row shading used by every list (with a
-/// preview), Open Menus On Hover and Open The Last Company At Startup.
-fn general_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
+/// Appearance: the theme (with a preview card for each) and the row shading.
+fn appearance_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
+    ui.label(RichText::new("Theme").strong());
+    let follow = ui
+        .checkbox(
+            &mut prefs.follow_system,
+            "Match the system's light or dark mode",
+        )
+        .on_hover_text(
+            "Use one theme while Windows or Linux is set to light mode and another while it \
+             is set to dark mode, switching as the system does",
+        );
+    if follow.changed() && prefs.follow_system && prefs.theme.is_dark() {
+        // The dark theme in use becomes the one for dark mode.
+        prefs.dark_theme = prefs.theme;
+        prefs.theme = ThemeId::default();
+    }
+    ui.add_space(4.0);
+    if prefs.follow_system {
+        ui.label(RichText::new("When the system is light").small().color(theme::muted()));
+        theme_gallery(ui, "light", false, &mut prefs.theme);
+        ui.add_space(6.0);
+        ui.label(RichText::new("When the system is dark").small().color(theme::muted()));
+        theme_gallery(ui, "dark", true, &mut prefs.dark_theme);
+    } else {
+        theme_gallery(ui, "all", false, &mut prefs.theme);
+        theme_gallery(ui, "all_dark", true, &mut prefs.theme);
+    }
+    ui.label(
+        RichText::new(
+            "Themes change the screen only: printed invoices, statements and reports keep \
+             their own look (File > Company Information…).",
+        )
+        .small()
+        .color(theme::muted()),
+    );
+
+    ui.add_space(12.0);
+    ui.label(RichText::new("Row Shading").strong());
     ui.horizontal(|ui| {
-        ui.label("Row Shading");
+        ui.label("Lighter");
         grey_picker(ui, &mut prefs.stripe_grey);
+        ui.label("Stronger");
     });
     ui.add_space(4.0);
-    // A preview of how the shaded rows will look, in a 2 pt black box.
+    // A preview of how the shaded rows will look.
     egui::Frame::NONE
-        .stroke(egui::Stroke::new(2.0_f32, Color32::BLACK))
+        .stroke(egui::Stroke::new(1.0_f32, theme::muted()))
+        .corner_radius(4.0)
         .inner_margin(6.0)
         .show(ui, |ui| {
             ui.set_width(PREVIEW_WIDTH);
@@ -563,7 +642,152 @@ fn general_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
                 }
             }
         });
-    ui.add_space(6.0);
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        if ui.button("Reset To Default").clicked() {
+            prefs.reset_appearance();
+        }
+        ui.label(
+            RichText::new("Saved automatically.")
+                .small()
+                .color(theme::muted()),
+        );
+    });
+}
+
+/// Width of a theme's preview card, and the height of its picture.
+const CARD_WIDTH: f32 = 150.0;
+const CARD_PICTURE: f32 = 86.0;
+
+/// The light (or dark) themes as preview cards; clicking one chooses it.
+fn theme_gallery(ui: &mut egui::Ui, salt: &str, dark: bool, chosen: &mut ThemeId) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
+        for id in ThemeId::ALL.into_iter().filter(|t| t.is_dark() == dark) {
+            ui.push_id((salt, id), |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(CARD_WIDTH);
+                    if theme_card(ui, id, *chosen == id).clicked() {
+                        *chosen = id;
+                    }
+                });
+            });
+        }
+    });
+}
+
+/// A miniature of the app in a theme: the side bar, a heading, shaded
+/// rows with amounts (one negative) and a button. The chosen one is
+/// outlined and ticked.
+fn theme_card(ui: &mut egui::Ui, id: ThemeId, selected: bool) -> egui::Response {
+    let p = id.palette();
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(CARD_WIDTH, CARD_PICTURE),
+        egui::Sense::click(),
+    );
+    let response = response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(p.blurb);
+    let painter = ui.painter_at(rect.expand(3.0));
+    let text = theme::text_colour_for(p, 0);
+    let bar = |r: egui::Rect, c: Color32| painter.rect_filled(r, 1.0, c);
+    painter.rect_filled(rect, 6.0, p.page);
+    // The side bar, with its selected item.
+    let nav = egui::Rect::from_min_size(rect.min, egui::vec2(36.0, rect.height()));
+    painter.rect_filled(
+        nav,
+        egui::CornerRadius {
+            nw: 6,
+            sw: 6,
+            ne: 0,
+            se: 0,
+        },
+        p.nav_bg,
+    );
+    for i in 0..4 {
+        let y = rect.top() + 12.0 + 12.0 * i as f32;
+        let item = egui::Rect::from_min_size(egui::pos2(nav.left() + 5.0, y - 3.0), egui::vec2(26.0, 9.0));
+        if i == 1 {
+            painter.rect_filled(item, 2.0, p.accent);
+        }
+        bar(
+            egui::Rect::from_min_size(egui::pos2(nav.left() + 8.0, y), egui::vec2(18.0, 3.0)),
+            p.nav_text,
+        );
+    }
+    // The page: a heading, shaded rows with amounts, and a button.
+    let left = nav.right() + 8.0;
+    let right = rect.right() - 8.0;
+    bar(
+        egui::Rect::from_min_size(egui::pos2(left, rect.top() + 9.0), egui::vec2(48.0, 5.0)),
+        p.accent,
+    );
+    for i in 0..4 {
+        let top = rect.top() + 22.0 + 11.0 * i as f32;
+        let row = egui::Rect::from_x_y_ranges(left - 3.0..=right + 3.0, top..=top + 10.0);
+        if i % 2 == 1 {
+            painter.rect_filled(row, 1.0, theme::stripe_colour(p, 205));
+        }
+        let y = top + 4.0;
+        bar(
+            egui::Rect::from_min_size(egui::pos2(left, y), egui::vec2(34.0 + 6.0 * (i % 2) as f32, 3.0)),
+            text,
+        );
+        let amount = if i == 2 { p.negative } else { text };
+        bar(
+            egui::Rect::from_min_size(egui::pos2(right - 22.0, y), egui::vec2(22.0, 3.0)),
+            amount,
+        );
+    }
+    let button = egui::Rect::from_min_size(
+        egui::pos2(right - 34.0, rect.bottom() - 15.0),
+        egui::vec2(34.0, 10.0),
+    );
+    painter.rect_filled(button, 3.0, p.accent_soft);
+    painter.rect_stroke(
+        button,
+        3.0,
+        egui::Stroke::new(1.0_f32, p.accent),
+        egui::StrokeKind::Inside,
+    );
+    painter.rect_filled(
+        egui::Rect::from_min_size(egui::pos2(left, rect.bottom() - 13.0), egui::vec2(40.0, 6.0)),
+        2.0,
+        p.field,
+    );
+    painter.rect_stroke(
+        egui::Rect::from_min_size(egui::pos2(left, rect.bottom() - 13.0), egui::vec2(40.0, 6.0)),
+        2.0,
+        egui::Stroke::new(1.0_f32, p.field_border),
+        egui::StrokeKind::Inside,
+    );
+    // The outline: the chosen one in the current accent, others faint.
+    let (width, colour) = if selected {
+        (2.5, theme::accent())
+    } else if response.hovered() {
+        (1.5, theme::muted())
+    } else {
+        (1.0, p.field_border)
+    };
+    painter.rect_stroke(
+        rect,
+        6.0,
+        egui::Stroke::new(width, colour),
+        egui::StrokeKind::Outside,
+    );
+    ui.horizontal(|ui| {
+        let name = RichText::new(p.name);
+        ui.label(if selected { name.strong() } else { name });
+        if selected {
+            ui.label(RichText::new("in use").small().color(theme::accent()));
+        }
+    });
+    response
+}
+
+/// General preferences: Open Menus On Hover and Open The Last Company At
+/// Startup.
+fn general_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
     ui.checkbox(&mut prefs.hover_menus, "Open Menus On Hover")
         .on_hover_text("Open File, Edit, View and the other top menus when the pointer rests on them, without clicking");
     ui.checkbox(&mut prefs.reopen_last, "Open The Last Company At Startup")
@@ -576,7 +800,7 @@ fn general_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
         ui.label(
             RichText::new("Saved automatically.")
                 .small()
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
     });
 }
@@ -599,19 +823,19 @@ fn grey_picker(ui: &mut egui::Ui, grey: &mut u8) {
         let cell = egui::Rect::from_x_y_ranges(x..=x + step + 0.5, rect.y_range());
         let level = at((i as f32 + 0.5) / STEPS as f32).round() as u8;
         ui.painter()
-            .rect_filled(cell, 0.0, Color32::from_gray(level));
+            .rect_filled(cell, 0.0, theme::stripe_colour(theme::palette(), level));
     }
     ui.painter().rect_stroke(
         rect,
         2.0,
-        egui::Stroke::new(1.0_f32, theme::MUTED),
+        egui::Stroke::new(1.0_f32, theme::muted()),
         egui::StrokeKind::Inside,
     );
     // Marker at the current level.
     let t = (hi as f32 - (*grey).clamp(lo, hi) as f32) / (hi - lo) as f32;
     let x = rect.left() + t * rect.width();
     let marker = egui::Rect::from_x_y_ranges(x - 2.0..=x + 2.0, rect.y_range().expand(3.0));
-    ui.painter().rect_filled(marker, 1.0, theme::ACCENT);
+    ui.painter().rect_filled(marker, 1.0, theme::accent());
 }
 
 #[cfg(test)]
@@ -640,6 +864,9 @@ mod tests {
             hinting: false,
             backups: 3,
             lock_minutes: 30,
+            theme: ThemeId::Sandstone,
+            follow_system: true,
+            dark_theme: ThemeId::Midnight,
         };
         save_to(&path, &prefs).unwrap();
         assert_eq!(load_from(&path), prefs);
@@ -709,7 +936,7 @@ mod tests {
     // Regression: Reset To Default replaced every preference, so it also
     // turned the tutorial back on. It resets what General shows, and only that.
     #[test]
-    fn reset_global_resets_shading_and_hover_but_not_the_tutorial() {
+    fn reset_global_resets_menus_but_not_the_tutorial_or_appearance() {
         let mut prefs = Prefs {
             stripe_grey: 170,
             show_tutorial: false,
@@ -722,11 +949,20 @@ mod tests {
             hinting: false,
             backups: 0,
             lock_minutes: 0,
+            theme: ThemeId::Midnight,
+            follow_system: true,
+            dark_theme: ThemeId::Midnight,
         };
         prefs.reset_global();
-        // The currency is not a General setting, so Reset leaves it.
+        // The currency and the look are not General settings, so Reset
+        // leaves them.
         assert_eq!(prefs.currency, Currency::Gbp);
+        assert_eq!(prefs.stripe_grey, 170);
+        assert_eq!(prefs.theme, ThemeId::Midnight);
+        prefs.reset_appearance();
         assert_eq!(prefs.stripe_grey, Prefs::default().stripe_grey);
+        assert_eq!(prefs.theme, ThemeId::Harbor);
+        assert!(!prefs.follow_system);
         assert!(!prefs.hover_menus);
         assert!(prefs.reopen_last);
         assert!(!prefs.show_tutorial);
@@ -775,6 +1011,52 @@ mod tests {
                 Prefs::default(),
                 "{page:?} changed a setting by drawing"
             );
+        }
+    }
+
+    #[test]
+    fn following_the_system_picks_the_light_or_dark_theme() {
+        let prefs = Prefs {
+            theme: ThemeId::Meadow,
+            dark_theme: ThemeId::Midnight,
+            ..Prefs::default()
+        };
+        assert_eq!(prefs.active_theme(Some(egui::Theme::Dark)), ThemeId::Meadow);
+        let follow = Prefs {
+            follow_system: true,
+            ..prefs
+        };
+        assert_eq!(follow.active_theme(Some(egui::Theme::Dark)), ThemeId::Midnight);
+        assert_eq!(follow.active_theme(Some(egui::Theme::Light)), ThemeId::Meadow);
+        assert_eq!(follow.active_theme(None), ThemeId::Meadow);
+        // Older or hand-edited files: never a dark theme for light mode.
+        let mixed = Prefs {
+            theme: ThemeId::Night,
+            dark_theme: ThemeId::Sandstone,
+            follow_system: true,
+            ..Prefs::default()
+        };
+        assert_eq!(mixed.active_theme(Some(egui::Theme::Light)), ThemeId::Harbor);
+        assert_eq!(mixed.active_theme(Some(egui::Theme::Dark)), ThemeId::Night);
+        // Files from before themes open in Harbor.
+        let path = temp_file("themes");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "{\"stripe_grey\": 190}").unwrap();
+        assert_eq!(load_from(&path).theme, ThemeId::Harbor);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn the_appearance_page_draws_every_theme() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        for follow_system in [false, true] {
+            let mut prefs = Prefs {
+                follow_system,
+                ..Prefs::default()
+            };
+            theme::test_frame(&ctx, |ui| appearance_section(ui, &mut prefs));
+            assert_eq!(prefs.theme, ThemeId::Harbor, "drawing chooses nothing");
         }
     }
 

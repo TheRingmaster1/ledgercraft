@@ -8,6 +8,18 @@ docs/releasing.md.
 
 ## [Unreleased]
 
+### Added (themes)
+- Colour themes, chosen in Help > Preferences > Appearance (a new page)
+  from a gallery of live previews: Harbor (the classic look, still the
+  default), Sandstone, Meadow and High Contrast (light), Night and Midnight
+  (dark). "Match the system's light or dark mode" picks one theme for each
+  and switches as Windows or Linux does. Every theme is tested to keep text,
+  hints, amounts, links and the side bar at WCAG contrast (4.5:1, 3:1 for
+  headings). Printed documents are unchanged.
+- Row Shading moved from General to Appearance, and follows the theme (on
+  dark themes, shaded rows are lifted from the page). Text's Darkness is now
+  Contrast, and works on dark themes too.
+
 ### Added (moving your books over)
 - File > Import Lists… adds accounts, customers, vendors and products and
   services from IIF or CSV files to an open company, as one change Edit >

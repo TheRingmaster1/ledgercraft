@@ -94,7 +94,7 @@ pub(crate) fn window(
                      your accountant): transactions dated on or before the closing date can \
                      no longer be added, changed or voided.",
                 )
-                .color(theme::MUTED),
+                .color(theme::muted()),
             );
             ui.add_space(8.0);
             if locked {
@@ -134,7 +134,7 @@ pub(crate) fn window(
                             "Password (optional): needed to change closed transactions. Leave \
                              it empty to need only a change of the closing date.",
                         )
-                        .color(theme::MUTED),
+                        .color(theme::muted()),
                     );
                     egui::Grid::new("closing_password")
                         .num_columns(2)
@@ -159,7 +159,7 @@ pub(crate) fn window(
             });
             if let Some(e) = &form.error {
                 ui.add_space(4.0);
-                ui.label(RichText::new(e.as_str()).color(theme::NEGATIVE));
+                ui.label(RichText::new(e.as_str()).color(theme::negative()));
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {

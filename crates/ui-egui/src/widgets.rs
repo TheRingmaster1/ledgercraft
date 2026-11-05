@@ -36,7 +36,7 @@ pub(crate) fn money_label(ui: &mut Ui, m: Money, strong: bool) {
         text = text.strong();
     }
     if m.is_negative() {
-        text = text.color(theme::NEGATIVE);
+        text = text.color(theme::negative());
     }
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         ui.label(text);
@@ -214,7 +214,7 @@ pub(crate) fn report_view(ui: &mut Ui, r: &Report, out: &mut Vec<Action>, fill_p
     ui.vertical_centered(|ui| {
         ui.label(RichText::new(r.company.as_str()).strong());
         ui.label(RichText::new(r.title.as_str()).heading());
-        ui.label(RichText::new(r.period.as_str()).color(theme::MUTED));
+        ui.label(RichText::new(r.period.as_str()).color(theme::muted()));
     });
     ui.add_space(8.0);
     // The table sits centered under the heading, and the scroll area fills

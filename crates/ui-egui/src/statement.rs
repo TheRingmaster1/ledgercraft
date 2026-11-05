@@ -67,7 +67,7 @@ pub(crate) fn window(
                     "A statement lists a customer's charges and payments for a period, \
                      with what they owe and how overdue it is.",
                 )
-                .color(theme::MUTED),
+                .color(theme::muted()),
             );
             ui.add_space(6.0);
             egui::Grid::new("statement_form")
@@ -113,7 +113,7 @@ pub(crate) fn window(
                 });
             if let Some(e) = &form.error {
                 ui.add_space(4.0);
-                ui.label(RichText::new(e.as_str()).color(theme::NEGATIVE));
+                ui.label(RichText::new(e.as_str()).color(theme::negative()));
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {

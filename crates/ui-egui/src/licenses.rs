@@ -125,7 +125,7 @@ fn summary(ui: &mut egui::Ui, tab: &mut LicenseTab) {
              project and is not affiliated with or endorsed by Intuit Inc.",
         )
         .small()
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
 }
 

@@ -81,9 +81,9 @@ impl StartPage {
                 ui.add(egui::Image::new(&icon).fit_to_exact_size(egui::vec2(96.0, 96.0)));
                 ui.add_space(8.0);
             }
-            ui.label(RichText::new("LedgerCraft").size(30.0).strong().color(theme::ACCENT));
+            ui.label(RichText::new("LedgerCraft").size(30.0).strong().color(theme::accent()));
             ui.label(
-                RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(theme::MUTED),
+                RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(theme::muted()),
             );
             ui.add_space(4.0);
             ui.label("Open-source accounting for small businesses.");
@@ -156,7 +156,7 @@ fn recent_list(ui: &mut egui::Ui, recent: &[PathBuf]) -> Option<StartChoice> {
                         ui.link(RichText::new(name).size(15.0))
                             .on_hover_text(path.display().to_string())
                     } else {
-                        ui.link(RichText::new(format!("{name}  (not found)")).color(theme::MUTED))
+                        ui.link(RichText::new(format!("{name}  (not found)")).color(theme::muted()))
                             .on_hover_text("This file has been moved, renamed or deleted.")
                     };
                     if link.clicked() {
@@ -168,7 +168,7 @@ fn recent_list(ui: &mut egui::Ui, recent: &[PathBuf]) -> Option<StartChoice> {
                             choice = Some(StartChoice::Forget(path.clone()));
                         }
                     });
-                    ui.label(RichText::new(folder).small().color(theme::MUTED));
+                    ui.label(RichText::new(folder).small().color(theme::muted()));
                     ui.add_space(2.0);
                 }
             });
@@ -360,7 +360,7 @@ pub(crate) fn new_company_window(
                 });
             ui.separator();
             if let Some(error) = &form.error {
-                ui.label(RichText::new(error.as_str()).color(theme::NEGATIVE));
+                ui.label(RichText::new(error.as_str()).color(theme::negative()));
             }
             ui.horizontal(|ui| {
                 if ui
@@ -375,7 +375,7 @@ pub(crate) fn new_company_window(
                 ui.label(
                     RichText::new("Next, LedgerCraft asks where to save the company file.")
                         .small()
-                        .color(theme::MUTED),
+                        .color(theme::muted()),
                 );
             });
         });
@@ -584,7 +584,7 @@ pub(crate) fn import_report_window(ctx: &egui::Context, report: &mut Option<Impo
                     .max_height(220.0)
                     .show(ui, |ui| {
                         for line in &summary.skipped {
-                            ui.label(RichText::new(line.as_str()).color(theme::MUTED));
+                            ui.label(RichText::new(line.as_str()).color(theme::muted()));
                         }
                     });
                 ui.label(
@@ -592,7 +592,7 @@ pub(crate) fn import_report_window(ctx: &egui::Context, report: &mut Option<Impo
                         "Fix these in the source file and add them by hand, or leave them out.",
                     )
                     .small()
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
                 );
             }
             ui.add_space(8.0);

@@ -5,31 +5,310 @@ use std::sync::Arc;
 use eframe::egui::{self, Color32};
 use serde::{Deserialize, Serialize};
 
-pub(crate) const ACCENT: Color32 = Color32::from_rgb(0x1f, 0x6f, 0x8b);
-pub(crate) const ACCENT_SOFT: Color32 = Color32::from_rgb(0xd6, 0xea, 0xf1);
-pub(crate) const NEGATIVE: Color32 = Color32::from_rgb(0xb0, 0x30, 0x30);
-pub(crate) const POSITIVE: Color32 = Color32::from_rgb(0x2e, 0x7d, 0x4f);
-/// Cautions that are not errors, such as a weak password.
-pub(crate) const WARNING: Color32 = Color32::from_rgb(0xb9, 0x6a, 0x00);
-/// The empty part of a meter.
-pub(crate) const TRACK: Color32 = Color32::from_rgb(0xdd, 0xe1, 0xe6);
-/// The outline of entry boxes, buttons and drop-downs at rest.
-pub(crate) const FIELD_BORDER: Color32 = Color32::from_rgb(0xb4, 0xba, 0xc2);
-pub(crate) const MUTED: Color32 = Color32::from_rgb(0x6b, 0x72, 0x80);
-pub(crate) const NAV_BG: Color32 = Color32::from_rgb(0x1d, 0x2b, 0x36);
-pub(crate) const NAV_TEXT: Color32 = Color32::from_rgb(0xe8, 0xee, 0xf2);
-pub(crate) const NAV_HOVER: Color32 = Color32::from_rgb(0x2c, 0x40, 0x4f);
+// ----- themes -------------------------------------------------------------------
+
+/// A colour theme, chosen in Help > Preferences > Appearance.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ThemeId {
+    /// Harbor blue on light grey: LedgerCraft's look since 0.1.
+    #[default]
+    Harbor,
+    Sandstone,
+    Meadow,
+    HighContrast,
+    Night,
+    Midnight,
+}
+
+impl ThemeId {
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Harbor,
+        Self::Sandstone,
+        Self::Meadow,
+        Self::HighContrast,
+        Self::Night,
+        Self::Midnight,
+    ];
+
+    pub(crate) fn palette(self) -> &'static Palette {
+        match self {
+            Self::Harbor => &HARBOR,
+            Self::Sandstone => &SANDSTONE,
+            Self::Meadow => &MEADOW,
+            Self::HighContrast => &HIGH_CONTRAST,
+            Self::Night => &NIGHT,
+            Self::Midnight => &MIDNIGHT,
+        }
+    }
+
+    pub(crate) fn is_dark(self) -> bool {
+        self.palette().dark
+    }
+}
+
+/// Every colour the app uses, for one theme.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Palette {
+    pub(crate) name: &'static str,
+    /// One line on what it is like, for the theme gallery.
+    pub(crate) blurb: &'static str,
+    /// Light text on dark backgrounds.
+    pub(crate) dark: bool,
+    /// Headings, links, selections and focus.
+    pub(crate) accent: Color32,
+    /// Behind selected and highlighted things.
+    pub(crate) accent_soft: Color32,
+    /// Negative amounts and errors.
+    pub(crate) negative: Color32,
+    pub(crate) positive: Color32,
+    /// Cautions that are not errors, such as a weak password.
+    pub(crate) warning: Color32,
+    /// The empty part of a meter.
+    pub(crate) track: Color32,
+    /// The outline of entry boxes, buttons and drop-downs at rest.
+    pub(crate) field_border: Color32,
+    /// Hints and secondary text.
+    pub(crate) muted: Color32,
+    /// The side bar.
+    pub(crate) nav_bg: Color32,
+    pub(crate) nav_text: Color32,
+    pub(crate) nav_hover: Color32,
+    /// Behind the pages.
+    pub(crate) page: Color32,
+    /// Behind windows (Preferences, Make Recurring…).
+    pub(crate) window: Color32,
+    /// Home's cards and other raised panels.
+    pub(crate) card: Color32,
+    /// Inside entry boxes.
+    pub(crate) field: Color32,
+}
+
+const fn rgb(hex: u32) -> Color32 {
+    Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
+const HARBOR: Palette = Palette {
+    name: "Harbor",
+    blurb: "Calm blue on light grey. The classic LedgerCraft look.",
+    dark: false,
+    accent: rgb(0x1f6f8b),
+    accent_soft: rgb(0xd6eaf1),
+    negative: rgb(0xb03030),
+    positive: rgb(0x2e7d4f),
+    warning: rgb(0xb96a00),
+    track: rgb(0xdde1e6),
+    field_border: rgb(0xb4bac2),
+    muted: rgb(0x6b7280),
+    nav_bg: rgb(0x1d2b36),
+    nav_text: rgb(0xe8eef2),
+    nav_hover: rgb(0x2c404f),
+    page: rgb(0xf8f8f8),
+    window: rgb(0xf8f8f8),
+    card: rgb(0xffffff),
+    field: rgb(0xffffff),
+};
+
+const SANDSTONE: Palette = Palette {
+    name: "Sandstone",
+    blurb: "Warm terracotta on cream, like paper ledgers.",
+    dark: false,
+    accent: rgb(0xa8502b),
+    accent_soft: rgb(0xf3e1d6),
+    negative: rgb(0xa12d2d),
+    positive: rgb(0x3f7a3a),
+    warning: rgb(0x9a5c00),
+    track: rgb(0xe6ded5),
+    field_border: rgb(0xc4b8aa),
+    muted: rgb(0x6e6257),
+    nav_bg: rgb(0x3b2f2a),
+    nav_text: rgb(0xf4ece4),
+    nav_hover: rgb(0x55453d),
+    page: rgb(0xf7f2ec),
+    window: rgb(0xf7f2ec),
+    card: rgb(0xfffdf9),
+    field: rgb(0xfffdf9),
+};
+
+const MEADOW: Palette = Palette {
+    name: "Meadow",
+    blurb: "Fresh green on soft white.",
+    dark: false,
+    accent: rgb(0x2d7a47),
+    accent_soft: rgb(0xdcefe1),
+    negative: rgb(0xb03a2e),
+    positive: rgb(0x1e6b3a),
+    warning: rgb(0x9a6200),
+    track: rgb(0xdbe5dc),
+    field_border: rgb(0xafc0b2),
+    muted: rgb(0x5c6a60),
+    nav_bg: rgb(0x1f3326),
+    nav_text: rgb(0xe7f2ea),
+    nav_hover: rgb(0x2f4a37),
+    page: rgb(0xf5f8f5),
+    window: rgb(0xf5f8f5),
+    card: rgb(0xffffff),
+    field: rgb(0xffffff),
+};
+
+const HIGH_CONTRAST: Palette = Palette {
+    name: "High Contrast",
+    blurb: "Black on white with strong colours, for the easiest reading.",
+    dark: false,
+    accent: rgb(0x00409e),
+    accent_soft: rgb(0xcfe0ff),
+    negative: rgb(0xa00000),
+    positive: rgb(0x006400),
+    warning: rgb(0x8a4b00),
+    track: rgb(0xc8c8c8),
+    field_border: rgb(0x404040),
+    muted: rgb(0x3a3a3a),
+    nav_bg: rgb(0x000000),
+    nav_text: rgb(0xffffff),
+    nav_hover: rgb(0x303030),
+    page: rgb(0xffffff),
+    window: rgb(0xffffff),
+    card: rgb(0xffffff),
+    field: rgb(0xffffff),
+};
+
+const NIGHT: Palette = Palette {
+    name: "Night",
+    blurb: "Dark grey and soft blue, easy on the eyes after hours.",
+    dark: true,
+    accent: rgb(0x5aaed2),
+    accent_soft: rgb(0x1f3a46),
+    negative: rgb(0xf07171),
+    positive: rgb(0x5cc08a),
+    warning: rgb(0xe0a040),
+    track: rgb(0x3a3f45),
+    field_border: rgb(0x4d545c),
+    muted: rgb(0x9aa3ad),
+    nav_bg: rgb(0x14181c),
+    nav_text: rgb(0xdfe6ec),
+    nav_hover: rgb(0x2a3138),
+    page: rgb(0x1e2227),
+    window: rgb(0x23272c),
+    card: rgb(0x272c32),
+    field: rgb(0x181b1f),
+};
+
+const MIDNIGHT: Palette = Palette {
+    name: "Midnight",
+    blurb: "Deep blue with bright accents.",
+    dark: true,
+    accent: rgb(0x7aa2f7),
+    accent_soft: rgb(0x26324f),
+    negative: rgb(0xf7768e),
+    positive: rgb(0x9ece6a),
+    warning: rgb(0xe0af68),
+    track: rgb(0x33395a),
+    field_border: rgb(0x474e72),
+    muted: rgb(0x8b93b8),
+    nav_bg: rgb(0x111326),
+    nav_text: rgb(0xc8d3f5),
+    nav_hover: rgb(0x262b4a),
+    page: rgb(0x1a1b2e),
+    window: rgb(0x1f2137),
+    card: rgb(0x23253c),
+    field: rgb(0x15162a),
+};
+
+thread_local! {
+    /// The theme in use. The interface runs on one thread; tests each run
+    /// on their own, so one test's theme never leaks into another's.
+    static CURRENT: std::cell::Cell<ThemeId> = const { std::cell::Cell::new(ThemeId::Harbor) };
+}
+
+/// The palette of the theme in use.
+pub(crate) fn palette() -> &'static Palette {
+    CURRENT.with(std::cell::Cell::get).palette()
+}
+
+pub(crate) fn accent() -> Color32 {
+    palette().accent
+}
+pub(crate) fn accent_soft() -> Color32 {
+    palette().accent_soft
+}
+pub(crate) fn negative() -> Color32 {
+    palette().negative
+}
+pub(crate) fn positive() -> Color32 {
+    palette().positive
+}
+pub(crate) fn warning() -> Color32 {
+    palette().warning
+}
+pub(crate) fn track() -> Color32 {
+    palette().track
+}
+pub(crate) fn muted() -> Color32 {
+    palette().muted
+}
+pub(crate) fn nav_bg() -> Color32 {
+    palette().nav_bg
+}
+pub(crate) fn nav_text() -> Color32 {
+    palette().nav_text
+}
 
 /// The side bar is dark, so its selected and hovered items need dark-friendly
 /// backgrounds (the light theme's pale selection makes white text unreadable).
 pub(crate) fn nav_visuals(ui: &mut egui::Ui) {
+    let p = palette();
     let v = ui.visuals_mut();
-    v.selection.bg_fill = ACCENT;
-    v.widgets.hovered.weak_bg_fill = NAV_HOVER;
+    v.selection.bg_fill = p.accent;
+    v.widgets.hovered.weak_bg_fill = p.nav_hover;
     v.widgets.hovered.bg_stroke = egui::Stroke::NONE;
-    v.widgets.active.weak_bg_fill = ACCENT;
+    v.widgets.active.weak_bg_fill = p.accent;
     // No outlines on the dark side bar (entry boxes elsewhere have them).
     v.widgets.inactive.bg_stroke = egui::Stroke::NONE;
+}
+
+/// The background of shaded rows for a Row Shading setting: a grey on
+/// light themes; on dark ones the page lifted by as much as the grey is
+/// below white, so stronger shading still means more contrast.
+pub(crate) fn stripe_colour(p: &Palette, grey: u8) -> Color32 {
+    if !p.dark {
+        return Color32::from_gray(grey);
+    }
+    let lift = (255 - grey) / 3;
+    let [r, g, b, _] = p.page.to_array();
+    Color32::from_rgb(
+        r.saturating_add(lift),
+        g.saturating_add(lift),
+        b.saturating_add(lift),
+    )
+}
+
+/// Applies a theme to the whole app (both the main window and the
+/// tutorial's), with the text darkness and row shading chosen.
+pub(crate) fn set_theme(ctx: &egui::Context, id: ThemeId, text_grey: u8, stripe_grey: u8) {
+    CURRENT.with(|c| c.set(id));
+    let p = id.palette();
+    let mut v = if p.dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    v.panel_fill = p.page;
+    v.window_fill = p.window;
+    v.extreme_bg_color = p.card;
+    v.faint_bg_color = stripe_colour(p, stripe_grey);
+    v.selection.bg_fill = p.accent_soft;
+    v.selection.stroke.color = p.accent;
+    v.hyperlink_color = p.accent;
+    v.warn_fg_color = p.warning;
+    v.error_fg_color = p.negative;
+    // One text colour everywhere; text with its own colour (side bar,
+    // links, muted hints, negative amounts) keeps it.
+    v.override_text_color = Some(text_colour_for(p, text_grey));
+    // Entry boxes: filled with a thin outline, so they stand out on the
+    // page and on shaded rows alike (focus still shows the accent outline).
+    v.text_edit_bg_color = Some(p.field);
+    v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, p.field_border);
+    ctx.global_style_mut(|style| style.visuals = v);
 }
 
 /// Inter by Rasmus Andersson, Regular and Light. SIL Open Font License 1.1;
@@ -336,9 +615,17 @@ fn strip_tables(font: &[u8], drop: &[[u8; 4]]) -> Option<Vec<u8>> {
 pub(crate) const TEXT_GREY_RANGE: std::ops::RangeInclusive<u8> = 0..=110;
 
 /// The colour of ordinary text for a darkness setting, kept in range so
-/// text always stays readable on the light background.
-pub(crate) fn text_colour(grey: u8) -> Color32 {
-    Color32::from_gray(grey.clamp(*TEXT_GREY_RANGE.start(), *TEXT_GREY_RANGE.end()))
+/// text always stays readable: dark grey on light themes, light grey on
+/// dark ones (0 is the strongest contrast either way).
+pub(crate) fn text_colour_for(p: &Palette, grey: u8) -> Color32 {
+    let grey = grey.clamp(*TEXT_GREY_RANGE.start(), *TEXT_GREY_RANGE.end());
+    if p.dark {
+        // 0 → 235, 110 → 170: always well above a dark page.
+        let soften = u8::try_from(u16::from(grey) * 3 / 5).unwrap_or(66);
+        Color32::from_gray(235 - soften)
+    } else {
+        Color32::from_gray(grey)
+    }
 }
 
 /// How big text is, chosen in Help > Preferences > Text.
@@ -442,26 +729,19 @@ fn text_styles(style: &mut egui::Style, body: f32) {
 }
 
 pub(crate) fn apply(ctx: &egui::Context) {
+    // LedgerCraft's themes decide light or dark, not egui: keep egui on one
+    // style so it never swaps the visuals set below.
+    ctx.set_theme(egui::ThemePreference::Light);
     let mut style = (*ctx.global_style()).clone();
-    let mut v = egui::Visuals::light();
-    v.selection.bg_fill = ACCENT_SOFT;
-    v.selection.stroke.color = ACCENT;
-    v.hyperlink_color = ACCENT;
-    // One dark text colour everywhere; text with its own colour (side bar,
-    // links, muted hints, negative amounts) keeps it.
-    v.override_text_color = Some(v.strong_text_color());
-    // Entry boxes: white with a thin outline, so they stand out on the page
-    // and on shaded rows alike (focus still shows the accent outline).
-    v.text_edit_bg_color = Some(Color32::WHITE);
-    v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, FIELD_BORDER);
-    style.visuals = v;
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
     style.spacing.button_padding = egui::vec2(10.0, 4.0);
     // Scroll bars get their own space beside the content instead of floating
     // over it, so they never cover a column or a button.
     style.spacing.scroll = egui::style::ScrollStyle::solid();
     ctx.set_global_style(style);
-    // The default text, and every font's own family, before the first frame.
+    // The default theme and text, and every font's own family, before the
+    // first frame.
+    set_theme(ctx, ThemeId::default(), 0, crate::prefs::DEFAULT_STRIPE_GREY);
     set_text(ctx, Font::default(), TextSize::default());
 }
 
@@ -539,8 +819,84 @@ mod tests {
 
     #[test]
     fn text_darkness_stays_readable() {
-        assert_eq!(text_colour(0), Color32::BLACK);
-        assert_eq!(text_colour(200), Color32::from_gray(*TEXT_GREY_RANGE.end()));
+        let light = ThemeId::Harbor.palette();
+        assert_eq!(text_colour_for(light, 0), Color32::BLACK);
+        assert_eq!(
+            text_colour_for(light, 200),
+            Color32::from_gray(*TEXT_GREY_RANGE.end())
+        );
+        // On a dark theme text is light, and stays far from the page.
+        let night = ThemeId::Night.palette();
+        assert_eq!(text_colour_for(night, 0), Color32::from_gray(235));
+        assert_eq!(text_colour_for(night, 200), Color32::from_gray(169));
+    }
+
+    /// WCAG's relative luminance, and the contrast ratio of two colours.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let lum = |c: Color32| {
+            let ch = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.03928 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+        };
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// Every theme keeps text readable: ordinary text, hints, links,
+    /// amounts and the side bar all meet WCAG's 4.5:1 for normal text
+    /// (3:1 for the larger headings in the accent colour).
+    #[test]
+    fn every_theme_is_readable() {
+        for id in ThemeId::ALL {
+            let p = id.palette();
+            let text = text_colour_for(p, 0);
+            for (what, fg, bg, need) in [
+                ("text on the page", text, p.page, 4.5),
+                ("text on cards", text, p.card, 4.5),
+                ("text in entry boxes", text, p.field, 4.5),
+                ("hints", p.muted, p.page, 4.5),
+                ("negative amounts", p.negative, p.page, 4.5),
+                ("positive amounts", p.positive, p.page, 4.5),
+                ("warnings", p.warning, p.page, 3.0),
+                ("links and headings", p.accent, p.page, 3.0),
+                ("the side bar", p.nav_text, p.nav_bg, 4.5),
+            ] {
+                let ratio = contrast(fg, bg);
+                assert!(ratio >= need, "{}: {what} is {ratio:.2}:1", p.name);
+            }
+            // Shaded rows stay visible against the page, and text on them readable.
+            for grey in [160, 205, 250] {
+                let stripe = stripe_colour(p, grey);
+                assert!(contrast(text, stripe) >= 4.5, "{}: text on rows", p.name);
+            }
+        }
+    }
+
+    #[test]
+    fn there_are_light_and_dark_themes() {
+        assert!(ThemeId::ALL.len() >= 5);
+        assert!(ThemeId::ALL.iter().any(|t| t.is_dark()));
+        assert!(ThemeId::ALL.iter().any(|t| !t.is_dark()));
+        assert!(!ThemeId::default().is_dark());
+    }
+
+    #[test]
+    fn a_theme_changes_the_whole_app() {
+        let ctx = egui::Context::default();
+        apply(&ctx);
+        set_theme(&ctx, ThemeId::Midnight, 0, 205);
+        assert_eq!(accent(), ThemeId::Midnight.palette().accent);
+        let v = ctx.global_style().visuals.clone();
+        assert!(v.dark_mode);
+        assert_eq!(v.panel_fill, ThemeId::Midnight.palette().page);
+        set_theme(&ctx, ThemeId::Harbor, 0, 205);
+        assert!(!ctx.global_style().visuals.dark_mode);
     }
 
     #[test]

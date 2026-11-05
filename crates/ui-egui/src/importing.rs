@@ -193,13 +193,13 @@ pub(crate) fn import_lists_window(
                      is skipped and listed afterwards, so importing the same file twice adds \
                      nothing. Edit > Undo takes the whole import back.",
                 )
-                .color(theme::MUTED),
+                .color(theme::muted()),
             );
             ui.add_space(8.0);
             picker(ui, "import_lists", &mut form.picks);
             if let Some(e) = &form.error {
                 ui.add_space(4.0);
-                ui.label(RichText::new(e.as_str()).color(theme::NEGATIVE));
+                ui.label(RichText::new(e.as_str()).color(theme::negative()));
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
@@ -375,9 +375,9 @@ fn amount_rows<T: Copy>(
 ) {
     ui.add_space(8.0);
     ui.label(RichText::new(heading).strong());
-    ui.label(RichText::new(hint).small().color(theme::MUTED));
+    ui.label(RichText::new(hint).small().color(theme::muted()));
     if rows.is_empty() {
-        ui.label(RichText::new("None yet.").color(theme::MUTED));
+        ui.label(RichText::new("None yet.").color(theme::muted()));
         return;
     }
     egui::Grid::new(("opening", salt))
@@ -400,7 +400,7 @@ pub(crate) fn opening_page(ui: &mut Ui, c: &Company, s: &mut OpeningState, out: 
     ui.label(
         RichText::new("Opening Balances")
             .heading()
-            .color(theme::ACCENT),
+            .color(theme::accent()),
     );
     ui.add_space(6.0);
     ui.label(
@@ -411,7 +411,7 @@ pub(crate) fn opening_page(ui: &mut Ui, c: &Company, s: &mut OpeningState, out: 
              get an opening invoice and vendors an opening bill, so payments apply to them; \
              everything is balanced against Opening Balance Equity.",
         )
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
