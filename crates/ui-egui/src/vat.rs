@@ -467,11 +467,11 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut VatState, out: &mut Vec<Act
                 });
             ui.end_row();
             widgets::hint_label(ui, "Currency");
-            let own = c
-                .info
-                .own_currency
-                .then(|| Currency::from_code(&c.info.currency))
-                .flatten();
+            let own = if c.info.own_currency {
+                Currency::from_code(&c.info.currency)
+            } else {
+                None
+            };
             let shown = own.map_or("Same as Preferences", Currency::label);
             egui::ComboBox::from_id_salt("vat_currency")
                 .selected_text(shown)

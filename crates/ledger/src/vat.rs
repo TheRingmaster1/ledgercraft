@@ -815,16 +815,17 @@ mod tests {
         let mut vat = c
             .vat_detail(d("2026-11-10"), false, &[(Money::from_dollars(100), Some(standard))])
             .unwrap();
-        let memo = |vat| {
+        let (ar, income) = (id(&c, "Accounts Receivable"), id(&c, "Service Income"));
+        let memo = move |vat| {
             TxnBody::CreditMemo(CreditMemo {
                 customer,
-                ar_account: id(&c, "Accounts Receivable"),
+                ar_account: ar,
                 lines: vec![SalesLine {
                     item: None,
                     description: String::new(),
                     qty: Qty::ONE,
                     rate: Money::from_dollars(100),
-                    account: id(&c, "Service Income"),
+                    account: income,
                     taxable: true,
                 }],
                 tax: None,

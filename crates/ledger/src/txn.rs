@@ -416,9 +416,9 @@ fn vat_postings(
 ) -> LedgerResult<()> {
     let mut by_name: Vec<(&str, Money)> = Vec::new();
     for l in vat.lines.iter().filter(|l| !l.vat.is_zero()) {
-        match by_name.iter_mut().find(|(n, _)| *n == l.name) {
+        match by_name.iter_mut().find(|e| e.0 == l.name) {
             Some((_, m)) => *m = m.checked_add(l.vat).ok_or(LedgerError::Overflow)?,
-            None => by_name.push((&l.name, l.vat)),
+            None => by_name.push((l.name.as_str(), l.vat)),
         }
     }
     for (name, amount) in by_name {
