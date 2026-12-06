@@ -885,6 +885,60 @@ mod tests {
     }
 
     #[test]
+    fn a_company_switches_to_vat_and_records_it_through_commands() {
+        use ledgercraft_core::Money;
+        let mut s = Session::new(Company::with_default_accounts("German Engineering"));
+        let enable = serde_json::json!({
+            "command": "vat.enable",
+            "setup": {
+                "label": "VAT", "number": "4123456789", "period_months": 2,
+                "period_end_month": 2, "return_form": "vat201", "from": "2018-04-01",
+                "currency": "ZAR",
+                "codes": [
+                    {"name": "Standard 15%", "kind": "standard", "rate": "15"},
+                    {"name": "Zero-rated", "kind": "zero_rated"}
+                ]
+            }
+        });
+        s.execute_json(&enable.to_string()).unwrap();
+        assert!(s.company().uses_vat());
+        assert!(s.company().info.own_currency);
+        let customer = s
+            .execute_json(r#"{"command":"customer.create","contact":{"name":"Durban Solar"}}"#)
+            .unwrap()
+            .created
+            .unwrap();
+        let c = s.company();
+        let standard = c.vat_codes[0].id;
+        let income = c.account_by_name("Service Income").unwrap().id;
+        let ar = c.account_by_name("Accounts Receivable").unwrap().id;
+        let date = ledgercraft_core::Date::parse("2026-11-10").unwrap();
+        let vat = c
+            .vat_detail(date, true, &[(Money::from_dollars(115), Some(standard))])
+            .unwrap()
+            .unwrap();
+        let post = serde_json::json!({
+            "command": "txn.post", "date": "2026-11-10",
+            "body": {
+                "type": "invoice", "customer": customer.trim_start_matches('C').parse::<u64>().unwrap(),
+                "due_date": "2026-12-10", "ar_account": ar,
+                "lines": [{"qty": 1000, "rate": 11500, "account": income}],
+                "vat": vat
+            }
+        });
+        s.execute_json(&post.to_string()).unwrap();
+        let control = s.company().vat.as_ref().unwrap().account;
+        assert_eq!(s.company().account_balance(control, None), Money::from_dollars(15));
+        assert_eq!(s.company().account_balance(income, None), Money::from_dollars(100));
+        // Once something has VAT, it cannot be switched off; undo can.
+        assert!(s.execute_json(r#"{"command":"vat.disable"}"#).is_err());
+        s.undo();
+        s.undo();
+        s.execute_json(r#"{"command":"vat.disable"}"#).unwrap();
+        assert!(!s.company().uses_vat());
+    }
+
+    #[test]
     fn closed_books_are_locked() {
         use ledgercraft_core::Date;
         let mut s = Session::new(crate::sample_company().unwrap());

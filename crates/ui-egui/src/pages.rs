@@ -338,6 +338,9 @@ impl ListState {
             Reset::Nothing
             | Reset::EditedRecurring
             | Reset::OpeningBalances
+            | Reset::NewVatCode
+            | Reset::VatCode
+            | Reset::VatSettings
             | Reset::Form(_)
             | Reset::NewTax
             | Reset::NewTaxGroup

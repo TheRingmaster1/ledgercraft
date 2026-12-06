@@ -8,6 +8,31 @@ docs/releasing.md.
 
 ## [Unreleased]
 
+### Added (VAT and GST)
+- A company can charge VAT or GST instead of US sales tax: Lists > Sales Tax
+  > "Charge VAT or GST instead" sets it up for South Africa (VAT 15%,
+  VAT201), the United Kingdom, Australia, New Zealand or another country.
+  It creates a VAT Control account and VAT codes (standard, zero-rated,
+  zero-rated export, exempt), and can show the company's amounts in its
+  own currency (rand, pounds…) whatever Preferences says.
+- Invoices, sales receipts, credit memos, bills and checks get a VAT column:
+  each line chooses a code (or No VAT). "Amounts include VAT" works the VAT
+  out of amounts typed in full; otherwise it is added on top. Output VAT is
+  credited and input VAT debited to the control account. Documents keep the
+  VAT they were recorded with; codes take dated rate changes. Recurring
+  transactions work their VAT out again at the new date's rates.
+- Reports > VAT Return for any period: South Africa's VAT201 boxes 1–4A, 13,
+  14, 15, 19 and 20, or a summary for anywhere. The VAT page opens this or
+  last period's return.
+- VAT invoices print as "Tax Invoice" (and "Credit Note"), with the
+  company's VAT number, the customer's VAT number, the subtotal excluding
+  VAT and the VAT at each rate. Customers and vendors have a VAT/GST number
+  (also read from imported lists).
+- Commands `vat.enable`, `vat.disable`, `vat.update`, `vat.createCode`,
+  `vat.renameCode`, `vat.addRate`, `vat.setCodeActive`,
+  `company.setCurrency`; `txn.post` takes `vat` on those documents. CLI
+  report `vat-return`.
+
 ### Added (themes)
 - Colour themes, chosen in Help > Preferences > Appearance (a new page)
   from a gallery of live previews: Harbor (the classic look, still the

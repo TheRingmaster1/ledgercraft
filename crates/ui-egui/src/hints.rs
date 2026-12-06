@@ -71,8 +71,8 @@ impl Page {
                  books, adding what is missing."
             }
             Self::SalesTax => {
-                "The sales taxes you charge, their rates and when each starts, and the tax \
-                 groups invoices use."
+                "The sales taxes (or VAT or GST) you charge, their rates and when each \
+                 starts."
             }
             Self::Reconcile => {
                 "Check a bank or credit card account against its statement, item by item, \

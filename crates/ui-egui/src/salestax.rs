@@ -48,6 +48,8 @@ struct GroupInput {
 
 #[derive(Default)]
 pub(crate) struct SalesTaxState {
+    /// The VAT page, and switching to VAT.
+    pub(crate) vat: crate::vat::VatState,
     new_tax: NewTax,
     new_group: GroupInput,
     editing_group: Option<(TaxGroupId, GroupInput)>,
@@ -64,6 +66,7 @@ pub(crate) struct SalesTaxState {
 
 impl SalesTaxState {
     pub(crate) fn reset(&mut self, what: Reset) {
+        self.vat.reset(what);
         match what {
             Reset::NewTax => self.new_tax = NewTax::default(),
             Reset::NewTaxGroup => self.new_group = GroupInput::default(),
@@ -106,6 +109,10 @@ pub(crate) fn group_rate(c: &Company, group: TaxGroupId, date: Date) -> Option<T
 }
 
 pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut SalesTaxState, out: &mut Vec<Action>) {
+    if c.uses_vat() {
+        crate::vat::page(ui, c, &mut s.vat, out);
+        return;
+    }
     ui.label(RichText::new("Sales Tax").heading().color(theme::accent()));
     ui.label(muted(
         "A sales tax is one agency's rate (state, county, city or district) with the dates \
@@ -146,6 +153,8 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut SalesTaxState, out: &mut Ve
     groups(ui, c, s, out, today);
     ui.add_space(12.0);
     pay_tax(ui, c, &mut s.pay, out, today);
+    ui.add_space(12.0);
+    crate::vat::setup_section(ui, c, &mut s.vat.setup, out);
 }
 
 /// Renaming a tax, or changing its agency.

@@ -454,6 +454,47 @@ const LESSONS: &[Lesson] = &[
         try_it: &[("Open Sales Tax", Target::Page(Page::SalesTax))],
     },
     Lesson {
+        title: "VAT and GST",
+        blocks: &[
+            Text(
+                "Outside the United States most businesses charge VAT or GST: on their \
+                 sales (output tax), claiming back what they paid on purchases (input tax), \
+                 and paying the difference each tax period. A company uses either VAT or \
+                 sales tax.",
+            ),
+            Steps(&[
+                "Open Lists > Sales Tax and, at the bottom, \"Charge VAT or GST instead\". \
+                 Choose the country (South Africa sets up VAT 15% and the VAT201 return), \
+                 enter your VAT number and the date you registered, and click Switch to \
+                 VAT. The page and menus are called VAT (or GST) from then on.",
+                "Invoices, sales receipts, credit memos, bills and checks now have a VAT \
+                 column: each line takes the standard code; choose Zero-rated, Exempt or \
+                 No VAT where it applies.",
+                "Tick \"Amounts include VAT\" to type amounts as charged in full (R 1,150 \
+                 is R 1,000 plus R 150 VAT); untick it to have VAT added on top. Settings on \
+                 the VAT page choose which new forms start with.",
+                "At the end of a period, the VAT page's Return buttons open Reports > VAT \
+                 Return for it: the VAT201 boxes, with the VAT payable or refundable in box \
+                 20. Pay it by writing a check to the VAT Control account.",
+            ]),
+            Bullets(&[
+                "Invoices print as Tax Invoices with your VAT number, and the customer's if \
+                 it is on their record (Customers > Edit > VAT/GST no.).",
+                "A rate change (New Rate… on the VAT page) applies from its date; recorded \
+                 documents keep the VAT they were recorded with.",
+                "Purchases on Equipment or other fixed asset accounts count as capital goods \
+                 (box 14); other purchases go in box 15.",
+                "The VAT page can show the company's amounts in rand (or its own currency) \
+                 whatever Preferences > Currency says.",
+            ]),
+            Tip(
+                "Check the return against SARS's current VAT201 before filing: adjustments \
+                 (boxes 5 to 12 and 16 to 18) are for you to add.",
+            ),
+        ],
+        try_it: &[("Open Lists > Sales Tax", Target::Page(Page::SalesTax))],
+    },
+    Lesson {
         title: "Receiving payments and deposits",
         blocks: &[
             Text(

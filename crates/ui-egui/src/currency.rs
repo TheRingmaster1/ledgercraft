@@ -68,6 +68,28 @@ impl Currency {
         }
     }
 
+    /// The three-letter code: USD, ZAR…
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::Usd => "USD",
+            Self::Cad => "CAD",
+            Self::Aud => "AUD",
+            Self::Nzd => "NZD",
+            Self::Mxn => "MXN",
+            Self::Eur => "EUR",
+            Self::Gbp => "GBP",
+            Self::Chf => "CHF",
+            Self::Zar => "ZAR",
+            Self::Sek => "SEK",
+        }
+    }
+
+    pub(crate) fn from_code(code: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|c| c.code().eq_ignore_ascii_case(code.trim()))
+    }
+
     fn index(self) -> usize {
         Self::ALL.iter().position(|c| *c == self).unwrap_or(0)
     }
