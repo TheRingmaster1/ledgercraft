@@ -42,7 +42,7 @@ pub use party::{Address, Contact, Customer, Party, Vendor};
 pub use print::{base64_decode, base64_encode, Logo, PdfTemplate, PrintStyle, LOGO_MAX_BYTES};
 pub use reconcile::{ReconcileItem, Reconciliation};
 pub use vat::{
-    vat_on, NewVatCode, VatActivity, VatCode, VatDetail, VatKind, VatLine, VatReturnForm,
+    is_us_country, vat_on, VatRelevance, NewVatCode, VatActivity, VatCode, VatDetail, VatKind, VatLine, VatReturnForm,
     VatSettings, VatSetup, VatSide,
 };
 pub use recurring::{

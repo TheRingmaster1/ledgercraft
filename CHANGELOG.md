@@ -9,8 +9,12 @@ docs/releasing.md.
 ## [Unreleased]
 
 ### Added (VAT and GST)
-- A company can charge VAT or GST instead of US sales tax: Lists > Sales Tax
-  > "Charge VAT or GST instead" sets it up for South Africa (VAT 15%,
+- A company outside the United States can charge VAT or GST instead of US
+  sales tax. It is offered only there: at the top of Lists > Sales Tax when
+  the company's address is abroad (Create a Company now asks for the
+  country), at the foot when only some customers or vendors are, and never
+  to a US company dealing only with the US. "Charge VAT or GST instead" sets
+  it up for South Africa (VAT 15%,
   VAT201), the United Kingdom, Australia, New Zealand or another country.
   It creates a VAT Control account and VAT codes (standard, zero-rated,
   zero-rated export, exempt), and can show the company's amounts in its

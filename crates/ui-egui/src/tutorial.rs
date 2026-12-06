@@ -457,13 +457,15 @@ const LESSONS: &[Lesson] = &[
         title: "VAT and GST",
         blocks: &[
             Text(
-                "Outside the United States most businesses charge VAT or GST: on their \
-                 sales (output tax), claiming back what they paid on purchases (input tax), \
-                 and paying the difference each tax period. A company uses either VAT or \
-                 sales tax.",
+                "LedgerCraft is made for US businesses, which charge sales tax. For a \
+                 company outside the United States (its country set in Create a Company or \
+                 File > Company Information), VAT or GST is offered instead: charged on \
+                 sales (output tax), claimed back on purchases (input tax), with the \
+                 difference paid each tax period. US companies never see it unless some \
+                 of their customers or vendors are abroad.",
             ),
             Steps(&[
-                "Open Lists > Sales Tax and, at the bottom, \"Charge VAT or GST instead\". \
+                "Open Lists > Sales Tax: \"Charge VAT or GST instead\" is at the top. \
                  Choose the country (South Africa sets up VAT 15% and the VAT201 return), \
                  enter your VAT number and the date you registered, and click Switch to \
                  VAT. The page and menus are called VAT (or GST) from then on.",

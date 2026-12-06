@@ -202,6 +202,8 @@ pub(crate) struct NewCompanyForm {
     city: String,
     region: String,
     postal_code: String,
+    /// Empty for the United States.
+    country: String,
     imports: ImportPicks,
     password: Secret,
     confirm: Secret,
@@ -237,6 +239,7 @@ impl Default for NewCompanyForm {
             city: String::new(),
             region: String::new(),
             postal_code: String::new(),
+            country: String::new(),
             imports: ImportPicks::default(),
             password: Secret::default(),
             confirm: Secret::default(),
@@ -286,6 +289,7 @@ impl NewCompanyForm {
             city: self.city.trim().to_string(),
             region: self.region.trim().to_string(),
             postal_code: self.postal_code.trim().to_string(),
+            country: self.country.trim().to_string(),
             ..Address::default()
         };
         Ok(company)
@@ -463,6 +467,9 @@ fn details_section(ui: &mut egui::Ui, form: &mut NewCompanyForm) {
             ui.end_row();
             ui.label("Postal code");
             field(ui, &mut form.postal_code, "");
+            ui.end_row();
+            ui.label("Country");
+            field(ui, &mut form.country, "United States (leave empty)");
             ui.end_row();
         });
     ui.add_space(12.0);

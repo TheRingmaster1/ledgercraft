@@ -3,6 +3,16 @@
 LedgerCraft companies charge either US-style sales tax (see
 [sales-tax.md](sales-tax.md)) or VAT/GST. This page explains the VAT side.
 
+## Who sees it
+
+LedgerCraft is made for US businesses first. The VAT setup is offered only:
+
+* at the top of Lists > Sales Tax, open, when the company's address is
+  outside the United States (an empty country counts as the US);
+* collapsed at the foot of that page when the company is in the US but some
+  customers or vendors are abroad;
+* always, once the company has switched.
+
 ## Switching a company to VAT
 
 Lists > Sales Tax > *Charge VAT or GST instead*. Presets:
