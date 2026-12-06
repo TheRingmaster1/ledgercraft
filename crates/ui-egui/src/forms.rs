@@ -1229,6 +1229,7 @@ fn build_sale(c: &Company, f: &InvoiceForm, kind: FormKind) -> Result<Command, S
     };
     let body = match (kind, customer) {
         (FormKind::SalesReceipt, customer) => TxnBody::SalesReceipt(SalesReceipt {
+            vat: None,
             customer,
             deposit_to: f
                 .deposit_to
@@ -1238,6 +1239,7 @@ fn build_sale(c: &Company, f: &InvoiceForm, kind: FormKind) -> Result<Command, S
             tax,
         }),
         (FormKind::CreditMemo, Some(customer)) => TxnBody::CreditMemo(CreditMemo {
+            vat: None,
             customer,
             ar_account,
             lines,
@@ -1245,6 +1247,7 @@ fn build_sale(c: &Company, f: &InvoiceForm, kind: FormKind) -> Result<Command, S
             applied: applications(&f.amounts)?,
         }),
         (_, Some(customer)) => TxnBody::Invoice(Invoice {
+            vat: None,
             customer,
             due_date,
             ar_account,
@@ -1762,6 +1765,7 @@ fn build_bill(c: &Company, f: &LinesForm) -> Result<Command, String> {
         number: f.number.clone(),
         memo: f.memo.clone(),
         body: TxnBody::Bill(Bill {
+            vat: None,
             vendor,
             due_date,
             ap_account,
@@ -1834,6 +1838,7 @@ fn build_check(c: &Company, f: &LinesForm) -> Result<Command, String> {
         number,
         memo: f.memo.clone(),
         body: TxnBody::Check(Check {
+            vat: None,
             payee: f.payee,
             pay_from,
             lines: build_lines(&f.lines)?,

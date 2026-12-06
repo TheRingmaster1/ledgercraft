@@ -295,6 +295,7 @@ fn build_payment(c: &Company, p: &PayTax) -> Result<Command, String> {
         number: p.number.trim().to_string(),
         memo: "Sales tax payment".into(),
         body: TxnBody::Check(Check {
+            vat: None,
             payee: p.payee.map(Party::Vendor),
             pay_from,
             lines: vec![AccountLine {

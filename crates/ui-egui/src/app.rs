@@ -1522,7 +1522,11 @@ impl LedgerApp {
                         if !has_company {
                             ui.disable();
                         }
-                        for kind in ledgercraft_reports::ReportKind::ALL {
+                        let company = self.session.as_ref().map(Session::company);
+                        let shown = ledgercraft_reports::ReportKind::ALL
+                            .into_iter()
+                            .filter(|k| company.is_none_or(|c| k.applies_to(c)));
+                        for kind in shown {
                             if ui.button(kind.label()).clicked() {
                                 ui.close();
                                 self.reports.kind = kind;

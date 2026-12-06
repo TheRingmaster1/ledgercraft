@@ -55,3 +55,7 @@ define_id!(
     /// Identifies a recurring transaction.
     RecurringId, "M"
 );
+define_id!(
+    /// Identifies a VAT (or GST) code, such as Standard 15%.
+    VatCodeId, "Q"
+);

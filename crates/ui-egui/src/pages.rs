@@ -185,6 +185,7 @@ pub(crate) struct ContactInput {
     pub postal_code: String,
     pub country: String,
     pub terms: String,
+    pub vat_number: String,
     pub notes: String,
     /// Ship to, when not to the address (customers only).
     pub ship_line1: String,
@@ -216,6 +217,7 @@ impl ContactInput {
                 c.terms_days.to_string()
             },
             notes: c.notes.clone(),
+            vat_number: c.vat_number.clone(),
             ship_line1: c.ship_to.line1.clone(),
             ship_line2: c.ship_to.line2.clone(),
             ship_city: c.ship_to.city.clone(),
@@ -249,6 +251,7 @@ impl ContactInput {
             },
             terms_days,
             notes: self.notes.trim().to_string(),
+            vat_number: self.vat_number.trim().to_string(),
             ship_to: Address {
                 line1: self.ship_line1.trim().to_string(),
                 line2: self.ship_line2.trim().to_string(),
@@ -1013,6 +1016,9 @@ fn contact_editor(ui: &mut Ui, salt: &str, n: &mut ContactInput, ship_to: bool) 
             field(ui, &mut n.terms, 60.0, "30");
             widgets::hint_label(ui, "Notes");
             field(ui, &mut n.notes, 200.0, "");
+            ui.end_row();
+            widgets::hint_label(ui, "VAT/GST no.");
+            field(ui, &mut n.vat_number, 160.0, "if registered");
             ui.end_row();
         });
     if ship_to {
@@ -1794,10 +1800,13 @@ fn void(id: TxnId) -> Action {
 
 pub(crate) fn reports(ui: &mut Ui, c: &Company, s: &mut ReportState, out: &mut Vec<Action>) {
     ui.horizontal_wrapped(|ui| {
-        for k in ReportKind::ALL {
+        for k in ReportKind::ALL.into_iter().filter(|k| k.applies_to(c)) {
             ui.selectable_value(&mut s.kind, k, k.label());
         }
     });
+    if !s.kind.applies_to(c) {
+        s.kind = ReportKind::ProfitAndLoss;
+    }
     ui.horizontal_wrapped(|ui| {
         if s.kind.uses_period() {
             widgets::hint_label(ui, "From");

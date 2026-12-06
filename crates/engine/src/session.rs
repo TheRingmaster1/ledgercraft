@@ -790,6 +790,7 @@ mod tests {
                 date: d("2026-01-31"),
                 memo: "Rent".into(),
                 body: TxnBody::Check(Check {
+                    vat: None,
                     payee: None,
                     pay_from: id(&s, "Checking"),
                     lines: vec![AccountLine {

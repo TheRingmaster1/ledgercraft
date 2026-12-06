@@ -105,6 +105,9 @@ pub struct Invoice {
     /// Where the goods go, when not to the customer's own address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ship_to: Option<crate::Address>,
+    /// The VAT charged, as worked out when recorded (VAT companies only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vat: Option<crate::VatDetail>,
 }
 
 impl Invoice {
@@ -113,6 +116,7 @@ impl Invoice {
             customer: Some(self.customer),
             lines: &self.lines,
             tax: self.tax.as_ref(),
+            vat: self.vat.as_ref(),
         }
     }
 
@@ -152,6 +156,9 @@ pub struct SalesReceipt {
     pub lines: Vec<SalesLine>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tax: Option<InvoiceTax>,
+    /// The VAT charged, as worked out when recorded (VAT companies only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vat: Option<crate::VatDetail>,
 }
 
 impl SalesReceipt {
@@ -160,6 +167,7 @@ impl SalesReceipt {
             customer: self.customer,
             lines: &self.lines,
             tax: self.tax.as_ref(),
+            vat: self.vat.as_ref(),
         }
     }
 
@@ -181,6 +189,9 @@ pub struct CreditMemo {
     /// Open invoices the credit pays down.
     #[serde(default)]
     pub applied: Vec<Applied>,
+    /// The VAT charged, as worked out when recorded (VAT companies only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vat: Option<crate::VatDetail>,
 }
 
 impl CreditMemo {
@@ -189,6 +200,7 @@ impl CreditMemo {
             customer: Some(self.customer),
             lines: &self.lines,
             tax: self.tax.as_ref(),
+            vat: self.vat.as_ref(),
         }
     }
 
@@ -219,6 +231,7 @@ pub struct Sale<'a> {
     pub customer: Option<CustomerId>,
     pub lines: &'a [SalesLine],
     pub tax: Option<&'a InvoiceTax>,
+    pub vat: Option<&'a crate::VatDetail>,
 }
 
 impl Sale<'_> {
@@ -242,9 +255,24 @@ impl Sale<'_> {
         self.tax.map_or(Some(Money::ZERO), InvoiceTax::total)
     }
 
-    /// The lines plus tax.
+    /// The VAT; zero without VAT.
+    pub fn vat_total(&self) -> Option<Money> {
+        self.vat.map_or(Some(Money::ZERO), crate::VatDetail::total)
+    }
+
+    /// The lines without VAT, added up: the subtotal a VAT invoice shows.
+    pub fn net_subtotal(&self) -> Option<Money> {
+        match self.vat {
+            Some(v) if v.inclusive => self.subtotal()?.checked_sub(v.total()?),
+            _ => self.subtotal(),
+        }
+    }
+
+    /// The lines plus tax (and VAT, unless the lines include it).
     pub fn total(&self) -> Option<Money> {
-        self.subtotal()?.checked_add(self.tax_total()?)
+        self.subtotal()?
+            .checked_add(self.tax_total()?)?
+            .checked_add(vat_added(self.vat)?)
     }
 }
 
@@ -281,17 +309,27 @@ fn lines_total(lines: &[AccountLine]) -> Option<Money> {
     Money::checked_sum(lines.iter().map(|l| l.amount))
 }
 
+/// What VAT adds to a document's total: nothing without VAT, or when the
+/// amounts include it.
+fn vat_added(vat: Option<&crate::VatDetail>) -> Option<Money> {
+    vat.map_or(Some(Money::ZERO), crate::VatDetail::added)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bill {
     pub vendor: VendorId,
     pub due_date: Date,
     pub ap_account: AccountId,
     pub lines: Vec<AccountLine>,
+    /// The VAT charged, as worked out when recorded (VAT companies only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vat: Option<crate::VatDetail>,
 }
 
 impl Bill {
+    /// What is owed: the lines, plus VAT unless they include it.
     pub fn total(&self) -> Option<Money> {
-        lines_total(&self.lines)
+        lines_total(&self.lines)?.checked_add(vat_added(self.vat.as_ref())?)
     }
 }
 
@@ -312,11 +350,15 @@ pub struct Check {
     pub payee: Option<Party>,
     pub pay_from: AccountId,
     pub lines: Vec<AccountLine>,
+    /// The VAT charged, as worked out when recorded (VAT companies only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vat: Option<crate::VatDetail>,
 }
 
 impl Check {
+    /// What is paid: the lines, plus VAT unless they include it.
     pub fn total(&self) -> Option<Money> {
-        lines_total(&self.lines)
+        lines_total(&self.lines)?.checked_add(vat_added(self.vat.as_ref())?)
     }
 }
 
@@ -340,20 +382,69 @@ fn neg(m: Money) -> LedgerResult<Money> {
 /// for a credit memo (`reverse`), debits taking them back.
 fn sale_postings(
     out: &mut Vec<Posting>,
-    lines: &[SalesLine],
-    tax: Option<&InvoiceTax>,
+    sale: &Sale<'_>,
     party: Option<Party>,
     reverse: bool,
 ) -> LedgerResult<()> {
     let signed = |m: Money| if reverse { Ok(m) } else { neg(m) };
-    for l in lines {
+    for (i, l) in sale.lines.iter().enumerate() {
         let amount = l.amount().ok_or(LedgerError::Overflow)?;
-        out.push(post(l.account, signed(amount)?, party, &l.description));
+        let net = match sale.vat {
+            Some(v) => v.net(i, amount).ok_or(LedgerError::Overflow)?,
+            None => amount,
+        };
+        out.push(post(l.account, signed(net)?, party, &l.description));
     }
-    if let Some(tax) = tax {
+    if let Some(tax) = sale.tax {
         for l in &tax.lines {
             out.push(post(tax.account, signed(l.amount)?, party, &l.name));
         }
+    }
+    if let Some(vat) = sale.vat {
+        vat_postings(out, vat, party, reverse)?;
+    }
+    Ok(())
+}
+
+/// VAT to the control account, one posting per code: a credit (output VAT)
+/// on sales, a debit (input VAT) on purchases and credit memos.
+fn vat_postings(
+    out: &mut Vec<Posting>,
+    vat: &crate::VatDetail,
+    party: Option<Party>,
+    debit: bool,
+) -> LedgerResult<()> {
+    let mut by_name: Vec<(&str, Money)> = Vec::new();
+    for l in vat.lines.iter().filter(|l| !l.vat.is_zero()) {
+        match by_name.iter_mut().find(|(n, _)| *n == l.name) {
+            Some((_, m)) => *m = m.checked_add(l.vat).ok_or(LedgerError::Overflow)?,
+            None => by_name.push((&l.name, l.vat)),
+        }
+    }
+    for (name, amount) in by_name {
+        let amount = if debit { amount } else { neg(amount)? };
+        out.push(post(vat.account, amount, party, name));
+    }
+    Ok(())
+}
+
+/// Purchase lines (a bill or check): each line's cost without VAT, then
+/// the input VAT.
+fn purchase_postings(
+    out: &mut Vec<Posting>,
+    lines: &[AccountLine],
+    vat: Option<&crate::VatDetail>,
+    party: Option<Party>,
+) -> LedgerResult<()> {
+    for (i, l) in lines.iter().enumerate() {
+        let net = match vat {
+            Some(v) => v.net(i, l.amount).ok_or(LedgerError::Overflow)?,
+            None => l.amount,
+        };
+        out.push(post(l.account, net, party, &l.description));
+    }
+    if let Some(vat) = vat {
+        vat_postings(out, vat, party, true)?;
     }
     Ok(())
 }
@@ -449,7 +540,7 @@ impl TxnBody {
                 let party = Some(Party::Customer(inv.customer));
                 let total = inv.total().ok_or(LedgerError::Overflow)?;
                 out.push(post(inv.ar_account, total, party, ""));
-                sale_postings(&mut out, &inv.lines, inv.tax.as_ref(), party, false)?;
+                sale_postings(&mut out, &inv.sale(), party, false)?;
             }
             Self::ReceivePayment(p) => {
                 let party = Some(Party::Customer(p.customer));
@@ -460,9 +551,7 @@ impl TxnBody {
                 let party = Some(Party::Vendor(b.vendor));
                 let total = b.total().ok_or(LedgerError::Overflow)?;
                 out.push(post(b.ap_account, neg(total)?, party, ""));
-                for l in &b.lines {
-                    out.push(post(l.account, l.amount, party, &l.description));
-                }
+                purchase_postings(&mut out, &b.lines, b.vat.as_ref(), party)?;
             }
             Self::PayBill(p) => {
                 let party = Some(Party::Vendor(p.vendor));
@@ -472,9 +561,7 @@ impl TxnBody {
             Self::Check(c) => {
                 let total = c.total().ok_or(LedgerError::Overflow)?;
                 out.push(post(c.pay_from, neg(total)?, c.payee, ""));
-                for l in &c.lines {
-                    out.push(post(l.account, l.amount, c.payee, &l.description));
-                }
+                purchase_postings(&mut out, &c.lines, c.vat.as_ref(), c.payee)?;
             }
             Self::Deposit(d) => {
                 let total = d.total().ok_or(LedgerError::Overflow)?;
@@ -487,13 +574,13 @@ impl TxnBody {
                 let party = r.customer.map(Party::Customer);
                 let total = r.total().ok_or(LedgerError::Overflow)?;
                 out.push(post(r.deposit_to, total, party, &r.method));
-                sale_postings(&mut out, &r.lines, r.tax.as_ref(), party, false)?;
+                sale_postings(&mut out, &r.sale(), party, false)?;
             }
             Self::CreditMemo(m) => {
                 let party = Some(Party::Customer(m.customer));
                 let total = m.total().ok_or(LedgerError::Overflow)?;
                 out.push(post(m.ar_account, neg(total)?, party, ""));
-                sale_postings(&mut out, &m.lines, m.tax.as_ref(), party, true)?;
+                sale_postings(&mut out, &m.sale(), party, true)?;
             }
             Self::Refund(r) => {
                 let party = Some(Party::Customer(r.customer));
@@ -502,6 +589,58 @@ impl TxnBody {
             }
         }
         Ok(out)
+    }
+
+    /// The VAT on the document, if any.
+    pub fn vat(&self) -> Option<&crate::VatDetail> {
+        match self {
+            Self::Invoice(i) => i.vat.as_ref(),
+            Self::SalesReceipt(r) => r.vat.as_ref(),
+            Self::CreditMemo(m) => m.vat.as_ref(),
+            Self::Bill(b) => b.vat.as_ref(),
+            Self::Check(c) => c.vat.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Mutable access to the document's VAT, for recurring transactions.
+    pub(crate) fn vat_mut(&mut self) -> Option<&mut Option<crate::VatDetail>> {
+        match self {
+            Self::Invoice(i) => Some(&mut i.vat),
+            Self::SalesReceipt(r) => Some(&mut r.vat),
+            Self::CreditMemo(m) => Some(&mut m.vat),
+            Self::Bill(b) => Some(&mut b.vat),
+            Self::Check(c) => Some(&mut c.vat),
+            _ => None,
+        }
+    }
+
+    /// The amounts of the lines VAT is worked out on, as typed.
+    pub fn line_amounts(&self) -> Option<Vec<Money>> {
+        match self {
+            Self::Invoice(_) | Self::SalesReceipt(_) | Self::CreditMemo(_) => self
+                .sale()?
+                .lines
+                .iter()
+                .map(SalesLine::amount)
+                .collect(),
+            Self::Bill(b) => Some(b.lines.iter().map(|l| l.amount).collect()),
+            Self::Check(c) => Some(c.lines.iter().map(|l| l.amount).collect()),
+            _ => Some(Vec::new()),
+        }
+    }
+
+    /// The account each of those lines goes to.
+    pub fn line_accounts(&self) -> Vec<AccountId> {
+        match self {
+            Self::Invoice(_) | Self::SalesReceipt(_) | Self::CreditMemo(_) => self
+                .sale()
+                .map(|s| s.lines.iter().map(|l| l.account).collect())
+                .unwrap_or_default(),
+            Self::Bill(b) => b.lines.iter().map(|l| l.account).collect(),
+            Self::Check(c) => c.lines.iter().map(|l| l.account).collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// Documents this transaction pays down, with amounts.

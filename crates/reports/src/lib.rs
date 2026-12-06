@@ -14,6 +14,7 @@ mod report;
 mod salestax;
 mod statement_pdf;
 mod statements;
+mod vat;
 mod xlsx;
 
 pub use aging::{ap_aging, ar_aging};
@@ -23,6 +24,7 @@ pub use logo::logo_size;
 pub use report::{Cell, Report, Row, RowKind};
 pub use salestax::sales_tax_liability;
 pub use statement_pdf::{statement_pdf, statement_pdf_name};
+pub use vat::vat_return;
 pub use statements::{
     account_register, balance_sheet, profit_and_loss, profit_and_loss_by_class,
     reconciliation_report, transaction_list, trial_balance,
@@ -40,11 +42,12 @@ pub enum ReportKind {
     TransactionList,
     SalesTaxLiability,
     SalesByState,
+    VatReturn,
     AuditTrail,
 }
 
 impl ReportKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::ProfitAndLoss,
         Self::ProfitAndLossByClass,
         Self::BalanceSheet,
@@ -54,6 +57,7 @@ impl ReportKind {
         Self::TransactionList,
         Self::SalesTaxLiability,
         Self::SalesByState,
+        Self::VatReturn,
         Self::AuditTrail,
     ];
 
@@ -68,6 +72,7 @@ impl ReportKind {
             Self::TransactionList => "Transaction List",
             Self::SalesTaxLiability => "Sales Tax Liability",
             Self::SalesByState => "Sales by State",
+            Self::VatReturn => "VAT Return",
             Self::AuditTrail => "Audit Trail",
         }
     }
@@ -84,12 +89,23 @@ impl ReportKind {
             Self::TransactionList => "transactions",
             Self::SalesTaxLiability => "sales-tax",
             Self::SalesByState => "sales-by-state",
+            Self::VatReturn => "vat-return",
             Self::AuditTrail => "audit",
         }
     }
 
     pub fn from_cli_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|k| k.cli_id() == id)
+    }
+
+    /// Whether the report means anything for `company`: the VAT return for
+    /// VAT companies, the sales tax reports for the others.
+    pub fn applies_to(self, company: &ledgercraft_ledger::Company) -> bool {
+        match self {
+            Self::VatReturn => company.uses_vat(),
+            Self::SalesTaxLiability | Self::SalesByState => !company.uses_vat(),
+            _ => true,
+        }
     }
 
     /// Period reports use a from/to range; the rest are "as of" one date.
@@ -101,6 +117,7 @@ impl ReportKind {
                 | Self::TransactionList
                 | Self::SalesTaxLiability
                 | Self::SalesByState
+                | Self::VatReturn
                 | Self::AuditTrail
         )
     }
@@ -121,6 +138,7 @@ impl ReportKind {
             Self::TransactionList => transaction_list(company, from, to),
             Self::SalesTaxLiability => sales_tax_liability(company, from, to),
             Self::SalesByState => sales_by_state(company, from, to),
+            Self::VatReturn => vat_return(company, from, to),
             Self::AuditTrail => audit_trail(company, from, to),
         }
     }

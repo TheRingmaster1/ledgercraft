@@ -151,7 +151,11 @@ pub(crate) fn bill_to(c: &Company, customer: CustomerId) -> Vec<String> {
         if !contact.email.trim().is_empty() {
             bill_to.push(contact.email.trim().to_string());
         }
-        if customer.tax.exempt {
+        // A tax invoice names the buyer's VAT number.
+        if c.uses_vat() && !contact.vat_number.trim().is_empty() {
+            bill_to.push(format!("{} no. {}", c.vat_label(), contact.vat_number.trim()));
+        }
+        if customer.tax.exempt && !c.uses_vat() {
             let cert = customer.tax.exemption.trim();
             bill_to.push(if cert.is_empty() {
                 "Sales tax exempt".to_string()
@@ -188,13 +192,27 @@ fn gather(c: &Company, t: &Transaction, sale: &Sale<'_>, currency: &str) -> Resu
 
     let number = t.number.trim().to_string();
     let mut facts = Vec::new();
+    // With VAT, the words the law asks for: "Tax Invoice", "Credit Note".
+    let vat = sale.vat.is_some();
     let (heading, to_label, number_label) = match &t.body {
+        TxnBody::SalesReceipt(_) if vat => ("TAX INVOICE / RECEIPT", "SOLD TO", "Receipt #"),
         TxnBody::SalesReceipt(_) => ("SALES RECEIPT", "SOLD TO", "Receipt #"),
+        TxnBody::CreditMemo(_) if vat => ("CREDIT NOTE", "CREDIT TO", "Credit note #"),
         TxnBody::CreditMemo(_) => ("CREDIT MEMO", "CREDIT TO", "Credit memo #"),
+        _ if vat => ("TAX INVOICE", "BILL TO", "Invoice #"),
         _ => ("INVOICE", "BILL TO", "Invoice #"),
     };
     if !number.is_empty() {
         facts.push((number_label, number.clone()));
+    }
+    // The seller's VAT number.
+    let vat_number = c
+        .vat
+        .as_ref()
+        .filter(|v| vat && !v.number.is_empty())
+        .map(|v| v.number.clone());
+    if let Some(n) = vat_number {
+        facts.push(("VAT no.", n));
     }
     facts.push(("Date", t.date.to_string()));
     match &t.body {
@@ -250,6 +268,32 @@ fn gather(c: &Company, t: &Transaction, sale: &Sale<'_>, currency: &str) -> Resu
         .collect();
 
     let mut totals = Vec::new();
+    if let Some(detail) = sale.vat {
+        let label = c.vat_label();
+        totals.push(TotalLine {
+            label: format!("Subtotal (excl. {label})"),
+            amount: money(sale.net_subtotal().ok_or_else(too_large)?),
+            strong: false,
+        });
+        // One line per rate charged, zero-rated and exempt lines left out.
+        let mut by_rate: Vec<(ledgercraft_ledger::TaxRate, Money)> = Vec::new();
+        for l in detail.lines.iter().filter(|l| !l.rate.is_zero()) {
+            match by_rate.iter_mut().find(|(r, _)| *r == l.rate) {
+                Some((_, m)) => *m = m.saturating_add(l.vat),
+                None => by_rate.push((l.rate, l.vat)),
+            }
+        }
+        if by_rate.is_empty() {
+            by_rate.push((ledgercraft_ledger::TaxRate::ZERO, Money::ZERO));
+        }
+        for (rate, amount) in by_rate {
+            totals.push(TotalLine {
+                label: format!("{label} ({rate})"),
+                amount: money(amount),
+                strong: false,
+            });
+        }
+    }
     if let Some(tax) = sale.tax {
         totals.push(TotalLine {
             label: "Subtotal".into(),
@@ -266,8 +310,14 @@ fn gather(c: &Company, t: &Transaction, sale: &Sale<'_>, currency: &str) -> Resu
     }
     let credit = matches!(t.body, TxnBody::CreditMemo(_));
     let receipt = matches!(t.body, TxnBody::SalesReceipt(_));
+    let label = match (credit, sale.vat.is_some()) {
+        (true, true) => format!("Total credit (incl. {})", c.vat_label()),
+        (true, false) => "Total credit".into(),
+        (false, true) => format!("Total (incl. {})", c.vat_label()),
+        (false, false) => "Total".into(),
+    };
     totals.push(TotalLine {
-        label: if credit { "Total credit" } else { "Total" }.into(),
+        label,
         amount: money(total),
         strong: t.voided || receipt,
     });
@@ -619,6 +669,7 @@ mod tests {
             .unwrap();
         let date = Date::parse("2026-01-15").unwrap();
         let invoice = TxnBody::Invoice(Invoice {
+            vat: None,
             customer,
             due_date: Date::parse("2026-02-14").unwrap(),
             ar_account: account(&c, "Accounts Receivable"),
@@ -647,6 +698,7 @@ mod tests {
             .post(date, "1001", "Thanks for the order!", invoice)
             .unwrap();
         let check = TxnBody::Check(Check {
+            vat: None,
             payee: None,
             pay_from: account(&c, "Checking"),
             lines: vec![AccountLine {
@@ -661,6 +713,70 @@ mod tests {
 
     fn text_of(pdf: &[u8]) -> String {
         String::from_utf8_lossy(pdf).into_owned()
+    }
+
+    #[test]
+    fn a_vat_invoice_prints_as_a_tax_invoice() {
+        use ledgercraft_ledger::{NewVatCode, TaxRate, VatKind, VatReturnForm, VatSetup};
+        let d = |s: &str| Date::parse(s).unwrap();
+        let mut c = Company::with_default_accounts("German Engineering");
+        c.enable_vat(&VatSetup {
+            label: "VAT".into(),
+            number: "4123456789".into(),
+            inclusive: true,
+            period_months: 2,
+            period_end_month: 2,
+            return_form: VatReturnForm::Vat201,
+            from: d("2018-04-01"),
+            currency: Some("ZAR".into()),
+            codes: vec![NewVatCode {
+                name: "Standard 15%".into(),
+                kind: VatKind::Standard,
+                rate: TaxRate::parse("15").unwrap(),
+            }],
+        })
+        .unwrap();
+        let customer = c
+            .add_customer(Contact {
+                name: "Durban Solar".into(),
+                vat_number: "4987654321".into(),
+                ..Contact::default()
+            })
+            .unwrap();
+        let standard = c.vat_codes[0].id;
+        let vat = c
+            .vat_detail(d("2026-11-10"), true, &[(Money::from_dollars(1_150), Some(standard))])
+            .unwrap();
+        let income = c.account_by_name("Service Income").unwrap().id;
+        let invoice = TxnBody::Invoice(Invoice {
+            customer,
+            due_date: d("2026-12-10"),
+            ar_account: c.account_by_name("Accounts Receivable").unwrap().id,
+            lines: vec![SalesLine {
+                item: None,
+                description: "Solar install".into(),
+                qty: Qty::ONE,
+                rate: Money::from_dollars(1_150),
+                account: income,
+                taxable: true,
+            }],
+            tax: None,
+            ship_to: None,
+            vat,
+        });
+        let id = c.post(d("2026-11-10"), "1001", "", invoice).unwrap();
+        let text = text_of(&invoice_pdf(&c, id, "R ").unwrap());
+        for expected in [
+            "(TAX INVOICE) Tj",
+            "(4123456789) Tj",
+            "(VAT no. 4987654321) Tj",
+            "(Subtotal \\(excl. VAT\\)) Tj",
+            "(VAT \\(15%\\)) Tj",
+            "(R 150.00) Tj",
+            "(R 1,150.00) Tj",
+        ] {
+            assert!(text.contains(expected), "{expected} missing");
+        }
     }
 
     #[test]
@@ -766,6 +882,7 @@ mod tests {
         };
         // $150 credited, $100 of it against invoice 1001.
         let memo = ledgercraft_ledger::CreditMemo {
+            vat: None,
             customer,
             ar_account: c.account_by_name("Accounts Receivable").unwrap().id,
             lines: vec![line.clone()],
@@ -794,6 +911,7 @@ mod tests {
 
         // A walk-in sale: no customer block, paid in full.
         let receipt = ledgercraft_ledger::SalesReceipt {
+            vat: None,
             customer: None,
             deposit_to: c.account_by_name("Checking").unwrap().id,
             method: "Cash".into(),

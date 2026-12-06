@@ -64,6 +64,9 @@ pub struct Contact {
     /// Where goods go, when not to `address` (customers only).
     #[serde(default, skip_serializing_if = "Address::is_empty")]
     pub ship_to: Address,
+    /// Their VAT (or GST) registration number, printed on tax invoices.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub vat_number: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

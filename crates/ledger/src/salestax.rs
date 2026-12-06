@@ -924,6 +924,7 @@ mod tests {
             .invoice_tax(group, date, Money::from_dollars(100))
             .unwrap();
         let invoice = Invoice {
+            vat: None,
             customer,
             due_date: date,
             ar_account: c.first_account_of(AccountType::AccountsReceivable).unwrap(),
@@ -970,6 +971,7 @@ mod tests {
             .invoice_tax(group, date, Money::from_dollars(100))
             .unwrap();
         let invoice = Invoice {
+            vat: None,
             customer,
             due_date: date,
             ar_account: c.first_account_of(AccountType::AccountsReceivable).unwrap(),
@@ -993,6 +995,7 @@ mod tests {
         // Paying $5 of it, tagged with the agency.
         let payable = c.sales_tax_account().unwrap();
         let check = TxnBody::Check(crate::Check {
+            vat: None,
             payee: None,
             pay_from: c.account_by_name("Checking").unwrap().id,
             lines: vec![crate::AccountLine {

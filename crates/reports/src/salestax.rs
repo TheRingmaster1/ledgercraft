@@ -235,6 +235,7 @@ mod tests {
             .invoice_tax(group, date, Money::from_dollars(1000))
             .unwrap();
         let taxed = Invoice {
+            vat: None,
             customer,
             due_date: date,
             ar_account: ar,
@@ -244,6 +245,7 @@ mod tests {
         };
         c.post(date, "1", "", TxnBody::Invoice(taxed)).unwrap();
         let untaxed = Invoice {
+            vat: None,
             customer,
             due_date: date,
             ar_account: ar,
@@ -255,6 +257,7 @@ mod tests {
         // $20 paid to the agency.
         let payable = c.sales_tax_account().unwrap();
         let check = TxnBody::Check(Check {
+            vat: None,
             payee: None,
             pay_from: c.account_by_name("Checking").unwrap().id,
             lines: vec![AccountLine {
@@ -327,6 +330,7 @@ mod tests {
         let date = d("2026-10-05");
         // $400 sold over the counter, $100 of it returned.
         let receipt = ledgercraft_ledger::SalesReceipt {
+            vat: None,
             customer: None,
             deposit_to: c.account_by_name("Undeposited Funds").unwrap().id,
             method: "Cash".into(),
@@ -339,6 +343,7 @@ mod tests {
         c.post(date, "1", "", TxnBody::SalesReceipt(receipt))
             .unwrap();
         let memo = ledgercraft_ledger::CreditMemo {
+            vat: None,
             customer,
             ar_account: c.first_account_of(AccountType::AccountsReceivable).unwrap(),
             lines: lines(100),

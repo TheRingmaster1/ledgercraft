@@ -1,7 +1,8 @@
 use ledgercraft_core::{Date, Money};
 use ledgercraft_ledger::{
     AccountId, AccountType, Address, Company, Contact, CustomerId, CustomerTax, FeedEntry,
-    ImportedTax, ItemId, ItemSpec, LedgerResult, OpeningBalances, RecurringId, RecurringSpec,
+    ImportedTax, ItemId, ItemSpec, LedgerResult, OpeningBalances, RecurringId, VatCodeId, VatKind,
+    VatSettings, VatSetup, RecurringSpec,
     TaxComponentId, TaxGroupId, TaxRate, TxnBody, TxnClassId, TxnId, TxnTemplate, VendorId,
 };
 use serde::{Deserialize, Serialize};
@@ -143,6 +144,36 @@ pub enum Command {
         date: Date,
         balances: OpeningBalances,
     },
+    /// Switches the company from sales tax to VAT (or GST).
+    #[serde(rename = "vat.enable")]
+    VatEnable { setup: VatSetup },
+    /// Switches VAT off again, while no transaction has VAT.
+    #[serde(rename = "vat.disable")]
+    VatDisable {},
+    #[serde(rename = "vat.update")]
+    VatUpdate { settings: VatSettings },
+    #[serde(rename = "vat.createCode")]
+    VatCreateCode {
+        name: String,
+        kind: VatKind,
+        #[serde(default)]
+        rate: TaxRate,
+        from: Date,
+    },
+    #[serde(rename = "vat.renameCode")]
+    VatRenameCode { id: VatCodeId, name: String },
+    /// A new rate for a code from a date.
+    #[serde(rename = "vat.addRate")]
+    VatAddRate {
+        id: VatCodeId,
+        from: Date,
+        rate: TaxRate,
+    },
+    #[serde(rename = "vat.setCodeActive")]
+    VatSetCodeActive { id: VatCodeId, active: bool },
+    /// The company's own currency code, or "" to follow Preferences.
+    #[serde(rename = "company.setCurrency")]
+    CompanySetCurrency { currency: String },
     #[serde(rename = "recurring.create")]
     RecurringCreate {
         spec: RecurringSpec,
@@ -296,6 +327,14 @@ pub const CATALOG: &[CommandInfo] = &[
     CommandInfo { id: "class.create", summary: "Add a class (a department, location or line of business). {name}" },
     CommandInfo { id: "class.update", summary: "Rename a class. {id, name}" },
     CommandInfo { id: "class.setActive", summary: "Leave a class off the forms, or list it again. {id, active}" },
+    CommandInfo { id: "vat.enable", summary: "Switch the company from sales tax to VAT or GST. {setup:{label, number?, inclusive?, period_months, period_end_month, return_form?: vat201|summary, from, currency?, codes:[{name, kind: standard|zero_rated|zero_rated_export|exempt|no_vat, rate?}]}}" },
+    CommandInfo { id: "vat.disable", summary: "Switch VAT off again, while no transaction has VAT. {}" },
+    CommandInfo { id: "vat.update", summary: "Change the VAT registration number, period and defaults. {settings:{label, number, account, inclusive, period_months, period_end_month, return_form}}" },
+    CommandInfo { id: "vat.createCode", summary: "Add a VAT code. {name, kind, rate?, from}" },
+    CommandInfo { id: "vat.renameCode", summary: "Rename a VAT code. {id, name}" },
+    CommandInfo { id: "vat.addRate", summary: "Give a VAT code a new rate from a date; recorded documents keep theirs. {id, from, rate}" },
+    CommandInfo { id: "vat.setCodeActive", summary: "Leave a VAT code off the forms, or list it again. {id, active}" },
+    CommandInfo { id: "company.setCurrency", summary: "Show this company's amounts in its own currency (a code such as ZAR), or \"\" to follow Preferences. {currency}" },
     CommandInfo { id: "import.lists", summary: "Add accounts, customers, vendors and items from IIF or CSV text; names already in the company are skipped. {files:[{list?: accounts|customers|vendors|items (none for IIF), text, name?}]}" },
     CommandInfo { id: "company.openingBalances", summary: "Enter opening balances: a journal entry for accounts, an opening invoice per customer and bill per vendor, offset to Opening Balance Equity. {date, balances:{accounts?:[[id, amount]], customers?:[[id, amount]], vendors?:[[id, amount]]}}" },
     CommandInfo { id: "recurring.create", summary: "Make a transaction recurring, with a schedule. {spec:{name, frequency: daily|weekly|monthly|quarterly|yearly, every, next, end?, mode: remind|automatic}, template:{date, memo?, body, class?}}" },
@@ -352,6 +391,14 @@ impl Command {
             Self::ClassCreate { .. } => "class.create",
             Self::ClassUpdate { .. } => "class.update",
             Self::ClassSetActive { .. } => "class.setActive",
+            Self::VatEnable { .. } => "vat.enable",
+            Self::VatDisable {} => "vat.disable",
+            Self::VatUpdate { .. } => "vat.update",
+            Self::VatCreateCode { .. } => "vat.createCode",
+            Self::VatRenameCode { .. } => "vat.renameCode",
+            Self::VatAddRate { .. } => "vat.addRate",
+            Self::VatSetCodeActive { .. } => "vat.setCodeActive",
+            Self::CompanySetCurrency { .. } => "company.setCurrency",
             Self::ImportLists { .. } => "import.lists",
             Self::CompanyOpeningBalances { .. } => "company.openingBalances",
             Self::RecurringCreate { .. } => "recurring.create",
@@ -413,6 +460,14 @@ impl Command {
             Self::ClassCreate { name } => format!("New Class {name}"),
             Self::ClassUpdate { name, .. } => format!("Rename Class {name}"),
             Self::ClassSetActive { .. } => "Class Status".into(),
+            Self::VatEnable { setup } => format!("Switch to {}", setup.label.trim()),
+            Self::VatDisable {} => "Switch Off VAT".into(),
+            Self::VatUpdate { settings } => format!("{} Settings", settings.label.trim()),
+            Self::VatCreateCode { name, .. } => format!("New VAT Code {name}"),
+            Self::VatRenameCode { name, .. } => format!("Rename VAT Code {name}"),
+            Self::VatAddRate { .. } => "VAT Rate Change".into(),
+            Self::VatSetCodeActive { .. } => "VAT Code Status".into(),
+            Self::CompanySetCurrency { .. } => "Company Currency".into(),
             Self::ImportLists { .. } => "Import Lists".into(),
             Self::CompanyOpeningBalances { .. } => "Opening Balances".into(),
             Self::RecurringCreate { spec, .. } => format!("New Recurring {}", spec.name),
@@ -620,6 +675,41 @@ impl Command {
             }
             Self::ClassSetActive { id, active } => {
                 c.set_class_active(id, active)?;
+                None
+            }
+            Self::VatEnable { setup } => {
+                c.enable_vat(&setup)?;
+                None
+            }
+            Self::VatDisable {} => {
+                c.disable_vat()?;
+                None
+            }
+            Self::VatUpdate { settings } => {
+                c.update_vat_settings(settings)?;
+                None
+            }
+            Self::VatCreateCode {
+                name,
+                kind,
+                rate,
+                from,
+            } => Some(c.add_vat_code(&name, kind, rate, from)?.to_string()),
+            Self::VatRenameCode { id, name } => {
+                c.rename_vat_code(id, &name)?;
+                None
+            }
+            Self::VatAddRate { id, from, rate } => {
+                c.add_vat_rate(id, from, rate)?;
+                None
+            }
+            Self::VatSetCodeActive { id, active } => {
+                c.set_vat_code_active(id, active)?;
+                None
+            }
+            Self::CompanySetCurrency { currency } => {
+                let code = Some(currency.trim()).filter(|t| !t.is_empty());
+                c.set_currency(code)?;
                 None
             }
             Self::ImportLists { files } => {
