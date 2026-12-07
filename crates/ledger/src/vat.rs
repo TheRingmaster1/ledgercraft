@@ -250,7 +250,52 @@ pub struct VatActivity {
     pub vat: Money,
 }
 
+/// Whether an address's country is the United States: written as such, or
+/// left empty (LedgerCraft is made for US businesses first).
+pub fn is_us_country(country: &str) -> bool {
+    let c: String = country
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .collect::<String>()
+        .to_lowercase();
+    c.is_empty()
+        || matches!(
+            c.as_str(),
+            "us" | "usa" | "unitedstates" | "unitedstatesofamerica" | "america"
+        )
+}
+
+/// Where VAT or GST is worth offering a company.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VatRelevance {
+    /// A US company dealing only with the US: sales tax only.
+    None,
+    /// A US company with customers or vendors abroad.
+    Contacts,
+    /// The company itself is outside the US (or already uses VAT).
+    Company,
+}
+
 impl Company {
+    /// Whether to offer VAT or GST: only to companies outside the United
+    /// States, or with customers or vendors abroad.
+    pub fn vat_relevance(&self) -> VatRelevance {
+        if self.uses_vat() || !is_us_country(&self.info.address.country) {
+            return VatRelevance::Company;
+        }
+        let abroad = self
+            .customers
+            .iter()
+            .map(|x| &x.contact)
+            .chain(self.vendors.iter().map(|v| &v.contact))
+            .any(|c| !is_us_country(&c.address.country));
+        if abroad {
+            VatRelevance::Contacts
+        } else {
+            VatRelevance::None
+        }
+    }
+
     /// Whether the company charges VAT (or GST) rather than sales tax.
     pub fn uses_vat(&self) -> bool {
         self.vat.is_some()
@@ -916,6 +961,29 @@ mod tests {
             }),
         });
         assert!(c.post(d("2026-11-10"), "", "", check).is_err());
+    }
+
+    #[test]
+    fn vat_is_offered_only_outside_the_us() {
+        let mut c = Company::with_default_accounts("Main Street Shop");
+        assert_eq!(c.vat_relevance(), VatRelevance::None);
+        for us in ["", "US", "U.S.A.", "United States", "united states of america"] {
+            assert!(is_us_country(us), "{us}");
+        }
+        c.add_customer(Contact {
+            name: "Toronto Client".into(),
+            address: crate::Address {
+                country: "Canada".into(),
+                ..crate::Address::default()
+            },
+            ..Contact::default()
+        })
+        .unwrap();
+        assert_eq!(c.vat_relevance(), VatRelevance::Contacts);
+        c.info.address.country = "South Africa".into();
+        assert_eq!(c.vat_relevance(), VatRelevance::Company);
+        // Once on, always offered (sa_company has no address at all).
+        assert_eq!(sa_company().vat_relevance(), VatRelevance::Company);
     }
 
     #[test]

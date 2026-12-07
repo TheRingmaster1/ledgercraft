@@ -41,6 +41,10 @@ pub use opening::{
 pub use party::{Address, Contact, Customer, Party, Vendor};
 pub use print::{base64_decode, base64_encode, Logo, PdfTemplate, PrintStyle, LOGO_MAX_BYTES};
 pub use reconcile::{ReconcileItem, Reconciliation};
+pub use vat::{
+    is_us_country, vat_on, VatRelevance, NewVatCode, VatActivity, VatCode, VatDetail, VatKind, VatLine, VatReturnForm,
+    VatSettings, VatSetup, VatSide,
+};
 pub use recurring::{
     can_recur, Frequency, Recurring, RecurringMode, RecurringSpec, TxnTemplate, MAX_CATCH_UP,
 };

@@ -113,6 +113,14 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut SalesTaxState, out: &mut Ve
         crate::vat::page(ui, c, &mut s.vat, out);
         return;
     }
+    // Outside the US, VAT or GST comes first; with only some customers or
+    // vendors abroad, it waits at the foot of the page; otherwise it is
+    // not offered at all.
+    let relevance = c.vat_relevance();
+    if relevance == ledgercraft_ledger::VatRelevance::Company {
+        crate::vat::setup_section(ui, c, &mut s.vat.setup, out, true);
+        ui.add_space(12.0);
+    }
     ui.label(RichText::new("Sales Tax").heading().color(theme::accent()));
     ui.label(muted(
         "A sales tax is one agency's rate (state, county, city or district) with the dates \
@@ -153,8 +161,10 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut SalesTaxState, out: &mut Ve
     groups(ui, c, s, out, today);
     ui.add_space(12.0);
     pay_tax(ui, c, &mut s.pay, out, today);
-    ui.add_space(12.0);
-    crate::vat::setup_section(ui, c, &mut s.vat.setup, out);
+    if relevance == ledgercraft_ledger::VatRelevance::Contacts {
+        ui.add_space(12.0);
+        crate::vat::setup_section(ui, c, &mut s.vat.setup, out, false);
+    }
 }
 
 /// Renaming a tax, or changing its agency.

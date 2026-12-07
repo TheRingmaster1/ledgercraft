@@ -288,20 +288,33 @@ impl SettingsInput {
 }
 
 /// At the foot of Lists > Sales Tax: switch the company to VAT or GST.
-pub(crate) fn setup_section(ui: &mut Ui, c: &Company, s: &mut SetupInput, out: &mut Vec<Action>) {
+/// Offered only outside the US: `open` (the company is abroad) shows it
+/// open at the top of the page; otherwise it waits, closed, at the foot.
+pub(crate) fn setup_section(
+    ui: &mut Ui,
+    c: &Company,
+    s: &mut SetupInput,
+    out: &mut Vec<Action>,
+    open: bool,
+) {
     let sales_tax_used = c
         .transactions
         .iter()
         .any(|t| t.body.sale().is_some_and(|sale| sale.tax.is_some()));
+    let why = if open {
+        "This company's address is outside the United States. Most countries charge VAT \
+         or GST instead of sales tax: on sales (output tax) and on purchases (input tax, \
+         claimed back). Switch this company over and its forms get a VAT column, invoices \
+         print as tax invoices, and Reports gets a VAT return."
+    } else {
+        "Some of this company's customers or vendors are outside the United States. If \
+         the company itself is registered for VAT or GST in another country, switch it \
+         over here; a US business selling abroad usually keeps US sales tax."
+    };
     egui::CollapsingHeader::new("Charge VAT or GST instead")
-        .default_open(c.tax_components.is_empty())
+        .default_open(open && c.tax_components.is_empty())
         .show(ui, |ui| {
-            ui.label(muted(
-                "Outside the United States, most countries charge VAT or GST instead of \
-                 sales tax: on sales (output tax) and on purchases (input tax, claimed back). \
-                 Switch this company over and its forms get a VAT column, invoices print as \
-                 tax invoices, and Reports gets a VAT return.",
-            ));
+            ui.label(muted(why));
             if sales_tax_used {
                 ui.label(
                     RichText::new(
@@ -755,7 +768,10 @@ mod tests {
         assert!(out.is_empty());
         let plain = Company::with_default_accounts("US Co");
         let mut setup = SetupInput::default();
-        crate::theme::test_frame(&ctx, |ui| setup_section(ui, &plain, &mut setup, &mut out));
+        crate::theme::test_frame(&ctx, |ui| {
+            setup_section(ui, &plain, &mut setup, &mut out, true);
+            setup_section(ui, &plain, &mut setup, &mut out, false);
+        });
         assert!(out.is_empty());
     }
 }
