@@ -8,6 +8,8 @@ docs/releasing.md.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
 ### Added (VAT and GST)
 - A company outside the United States can charge VAT or GST instead of US
   sales tax. It is offered only there: at the top of Lists > Sales Tax when

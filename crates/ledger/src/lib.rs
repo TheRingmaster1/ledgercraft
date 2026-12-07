@@ -57,9 +57,5 @@ pub use vat::{
     is_us_country, vat_on, NewVatCode, VatActivity, VatCode, VatDetail, VatKind, VatLine,
     VatRelevance, VatReturnForm, VatSettings, VatSetup, VatSide,
 };
-pub use vat::{
-    vat_on, NewVatCode, VatActivity, VatCode, VatDetail, VatKind, VatLine, VatReturnForm,
-    VatSettings, VatSetup, VatSide,
-};
 
 pub use ledgercraft_core::{Date, Money, Qty};

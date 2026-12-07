@@ -1,11 +1,10 @@
 # LedgerCraft roadmap
 
-Stage: **pre-alpha 0.2** (version 0.2.1, released 2026-10-23; releases go
+Stage: **pre-alpha 0.3** (version 0.3.0, released 2026-12-07; releases go
 0.1 → 0.2 → 0.3 …, see docs/releasing.md) — the double-entry core, the everyday
 customer, vendor and banking forms, the core reports, encrypted company files
-and a first-run experience; 0.2.1 adds sales tax, sales receipts, credit memos,
-PDFs with templates and a logo, closing the books and an audit trail. Last
-updated 2026-10-23.
+and a first-run experience; 0.3 adds VAT/GST, themes, list merging, sub-accounts,
+classes and more. Last updated 2026-12-07.
 
 Platforms: **Windows 10/11 x64 and Linux x86_64** are tested and supported
 (Linux first tested on Arch, XFCE/X11, in a virtual machine). **macOS** is in

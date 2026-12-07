@@ -1,5 +1,5 @@
 name: Release
-# A version tag such as v0.2.1 builds every package and creates a DRAFT
+# A version tag such as v0.3.0 builds every package and creates a DRAFT
 # release; a maintainer reviews it and presses Publish.
 #
 # "Run workflow" on the Actions tab (any branch) builds the same packages

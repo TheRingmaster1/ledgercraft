@@ -574,7 +574,7 @@ fn vat_code_combo(
         .and_then(|id| c.vat_code(id))
         .map_or_else(|| "No VAT".to_string(), |k| k.name.clone());
     let chosen = *code;
-    egui::ComboBox::from_id_salt(egui::Id::new(salt))
+    egui::ComboBox::from_id_salt(salt)
         .selected_text(shown)
         .width(VAT_COMBO_WIDTH - 8.0)
         .show_ui(ui, |ui| {

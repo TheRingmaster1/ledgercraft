@@ -260,7 +260,6 @@ impl ContactInput {
                 postal_code: self.ship_postal_code.trim().to_string(),
                 country: self.ship_country.trim().to_string(),
             },
-            ..Contact::default()
         })
     }
 }
@@ -1894,7 +1893,6 @@ mod tests {
                 region: "UT".into(),
                 ..Address::default()
             },
-            ..Contact::default()
         };
         assert_eq!(ContactInput::from_contact(&contact).build(), Ok(contact));
     }
