@@ -84,6 +84,7 @@ impl Who<'_> {
                 ..Address::default()
             },
             terms_days: self.terms,
+            vat_number: String::new(),
             notes: self.notes.into(),
             ship_to: Address::default(),
         }

@@ -967,7 +967,13 @@ mod tests {
     fn vat_is_offered_only_outside_the_us() {
         let mut c = Company::with_default_accounts("Main Street Shop");
         assert_eq!(c.vat_relevance(), VatRelevance::None);
-        for us in ["", "US", "U.S.A.", "United States", "united states of america"] {
+        for us in [
+            "",
+            "US",
+            "U.S.A.",
+            "United States",
+            "united states of america",
+        ] {
             assert!(is_us_country(us), "{us}");
         }
         c.add_customer(Contact {

@@ -561,7 +561,7 @@ fn line_vat_code(c: &Company, code: Option<VatCodeId>, set: bool) -> Option<VatC
 /// inactive since), and No VAT. A line not given one yet takes the default.
 fn vat_code_combo(
     ui: &mut Ui,
-    salt: impl std::hash::Hash,
+    salt: impl std::hash::Hash + std::fmt::Debug,
     c: &Company,
     code: &mut Option<VatCodeId>,
     set: &mut bool,
@@ -574,7 +574,7 @@ fn vat_code_combo(
         .and_then(|id| c.vat_code(id))
         .map_or_else(|| "No VAT".to_string(), |k| k.name.clone());
     let chosen = *code;
-    egui::ComboBox::from_id_salt(salt)
+    egui::ComboBox::from_id_salt(egui::Id::new(salt))
         .selected_text(shown)
         .width(VAT_COMBO_WIDTH - 8.0)
         .show_ui(ui, |ui| {

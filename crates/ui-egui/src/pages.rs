@@ -260,6 +260,7 @@ impl ContactInput {
                 postal_code: self.ship_postal_code.trim().to_string(),
                 country: self.ship_country.trim().to_string(),
             },
+            ..Contact::default()
         })
     }
 }
@@ -1874,6 +1875,7 @@ mod tests {
         let contact = Contact {
             name: "Dana Ortiz".into(),
             company: "Maple Street Cafe".into(),
+            vat_number: String::new(),
             email: "orders@maple.example".into(),
             phone: "801-555-0100".into(),
             address: Address {
@@ -1892,6 +1894,7 @@ mod tests {
                 region: "UT".into(),
                 ..Address::default()
             },
+            ..Contact::default()
         };
         assert_eq!(ContactInput::from_contact(&contact).build(), Ok(contact));
     }
