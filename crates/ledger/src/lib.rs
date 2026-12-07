@@ -41,10 +41,6 @@ pub use opening::{
 pub use party::{Address, Contact, Customer, Party, Vendor};
 pub use print::{base64_decode, base64_encode, Logo, PdfTemplate, PrintStyle, LOGO_MAX_BYTES};
 pub use reconcile::{ReconcileItem, Reconciliation};
-pub use vat::{
-    vat_on, NewVatCode, VatActivity, VatCode, VatDetail, VatKind, VatLine, VatReturnForm,
-    VatSettings, VatSetup, VatSide,
-};
 pub use recurring::{
     can_recur, Frequency, Recurring, RecurringMode, RecurringSpec, TxnTemplate, MAX_CATCH_UP,
 };
@@ -56,6 +52,10 @@ pub use template::{default_chart_of_accounts, AccountTemplate};
 pub use txn::{
     AccountLine, Applied, Bill, Check, CreditMemo, Deposit, Invoice, JournalEntry, JournalLine,
     PayBill, Posting, ReceivePayment, Refund, Sale, SalesLine, SalesReceipt, Transaction, TxnBody,
+};
+pub use vat::{
+    vat_on, NewVatCode, VatActivity, VatCode, VatDetail, VatKind, VatLine, VatReturnForm,
+    VatSettings, VatSetup, VatSide,
 };
 
 pub use ledgercraft_core::{Date, Money, Qty};

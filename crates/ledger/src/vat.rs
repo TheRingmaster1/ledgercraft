@@ -278,7 +278,10 @@ impl Company {
     /// Refused once any transaction has charged sales tax.
     pub fn enable_vat(&mut self, setup: &VatSetup) -> LedgerResult<()> {
         if self.vat.is_some() {
-            return Err(LedgerError::Invalid(format!("{} is already on", setup.label)));
+            return Err(LedgerError::Invalid(format!(
+                "{} is already on",
+                setup.label
+            )));
         }
         if self
             .transactions
@@ -343,10 +346,15 @@ impl Company {
     /// Switches VAT off again: only while no transaction has VAT on it.
     pub fn disable_vat(&mut self) -> LedgerResult<()> {
         if self.vat.is_none() {
-            return Err(LedgerError::Invalid("VAT is not on for this company".into()));
+            return Err(LedgerError::Invalid(
+                "VAT is not on for this company".into(),
+            ));
         }
         if self.transactions.iter().any(|t| t.body.vat().is_some())
-            || self.recurring.iter().any(|r| r.template.body.vat().is_some())
+            || self
+                .recurring
+                .iter()
+                .any(|r| r.template.body.vat().is_some())
         {
             return Err(LedgerError::InUse(
                 "Transactions already have VAT on them".into(),
@@ -360,7 +368,9 @@ impl Company {
     /// Changes the registration number, period and defaults.
     pub fn update_vat_settings(&mut self, settings: VatSettings) -> LedgerResult<()> {
         if self.vat.is_none() {
-            return Err(LedgerError::Invalid("VAT is not on for this company".into()));
+            return Err(LedgerError::Invalid(
+                "VAT is not on for this company".into(),
+            ));
         }
         check_period(settings.period_months, settings.period_end_month)?;
         self.require_kind(
@@ -500,7 +510,12 @@ impl Company {
 
     /// The same document's VAT worked out again on `date` (for recurring
     /// transactions entered on a later date): same codes, today's rates.
-    pub fn revat(&self, detail: &VatDetail, date: Date, amounts: &[Money]) -> LedgerResult<Option<VatDetail>> {
+    pub fn revat(
+        &self,
+        detail: &VatDetail,
+        date: Date,
+        amounts: &[Money],
+    ) -> LedgerResult<Option<VatDetail>> {
         let lines: Vec<(Money, Option<VatCodeId>)> = amounts
             .iter()
             .zip(&detail.lines)
@@ -543,7 +558,8 @@ impl Company {
                 self.vat_code(id)
                     .ok_or_else(|| LedgerError::NotFound(format!("VAT code {id}")))?;
             }
-            let expected = vat_on(*amount, l.rate, detail.inclusive).ok_or(LedgerError::Overflow)?;
+            let expected =
+                vat_on(*amount, l.rate, detail.inclusive).ok_or(LedgerError::Overflow)?;
             if expected != l.vat {
                 return Err(LedgerError::Invalid(format!(
                     "VAT at {} on {amount} is {expected}, not {}",
@@ -640,7 +656,9 @@ fn check_period(months: u32, end_month: u32) -> LedgerResult<()> {
         ));
     }
     if !(1..=12).contains(&end_month) {
-        return Err(LedgerError::Invalid("Choose a month a tax period ends in".into()));
+        return Err(LedgerError::Invalid(
+            "Choose a month a tax period ends in".into(),
+        ));
     }
     Ok(())
 }
@@ -697,11 +715,23 @@ mod tests {
     #[test]
     fn inclusive_and_exclusive_vat() {
         let r = rate("15");
-        assert_eq!(vat_on(Money::from_dollars(100), r, false), Some(Money::from_dollars(15)));
-        assert_eq!(vat_on(Money::from_dollars(115), r, true), Some(Money::from_dollars(15)));
+        assert_eq!(
+            vat_on(Money::from_dollars(100), r, false),
+            Some(Money::from_dollars(15))
+        );
+        assert_eq!(
+            vat_on(Money::from_dollars(115), r, true),
+            Some(Money::from_dollars(15))
+        );
         // R99.99 including VAT: 13.04 is VAT (99.99 × 15/115 = 13.0422).
-        assert_eq!(vat_on(Money::from_cents(9_999), r, true), Some(Money::from_cents(1_304)));
-        assert_eq!(vat_on(Money::from_cents(-11_500), r, true), Some(Money::from_cents(-1_500)));
+        assert_eq!(
+            vat_on(Money::from_cents(9_999), r, true),
+            Some(Money::from_cents(1_304))
+        );
+        assert_eq!(
+            vat_on(Money::from_cents(-11_500), r, true),
+            Some(Money::from_cents(-1_500))
+        );
     }
 
     #[test]
@@ -710,9 +740,18 @@ mod tests {
         assert_eq!(c.info.currency, "ZAR");
         assert!(c.info.own_currency);
         // Category B: periods end in even months.
-        assert_eq!(c.vat_period(d("2026-11-15")), Some((d("2026-11-01"), d("2026-12-31"))));
-        assert_eq!(c.vat_period(d("2026-02-28")), Some((d("2026-01-01"), d("2026-02-28"))));
-        assert_eq!(c.vat_period(d("2027-01-01")), Some((d("2027-01-01"), d("2027-02-28"))));
+        assert_eq!(
+            c.vat_period(d("2026-11-15")),
+            Some((d("2026-11-01"), d("2026-12-31")))
+        );
+        assert_eq!(
+            c.vat_period(d("2026-02-28")),
+            Some((d("2026-01-01"), d("2026-02-28")))
+        );
+        assert_eq!(
+            c.vat_period(d("2027-01-01")),
+            Some((d("2027-01-01"), d("2027-02-28")))
+        );
     }
 
     #[test]
@@ -747,7 +786,10 @@ mod tests {
             .vat_detail(
                 d("2026-11-10"),
                 false,
-                &[(Money::from_dollars(1_000), Some(standard)), (Money::from_dollars(200), Some(zero))],
+                &[
+                    (Money::from_dollars(1_000), Some(standard)),
+                    (Money::from_dollars(200), Some(zero)),
+                ],
             )
             .unwrap();
         let invoice = TxnBody::Invoice(Invoice {
@@ -764,7 +806,11 @@ mod tests {
 
         // A bill typed including VAT: 1,150 is 1,000 of equipment and 150 VAT.
         let bill_vat = c
-            .vat_detail(d("2026-11-12"), true, &[(Money::from_dollars(1_150), Some(standard))])
+            .vat_detail(
+                d("2026-11-12"),
+                true,
+                &[(Money::from_dollars(1_150), Some(standard))],
+            )
             .unwrap();
         let bill = TxnBody::Bill(Bill {
             vendor,
@@ -781,8 +827,14 @@ mod tests {
         c.post(d("2026-11-12"), "", "", bill).unwrap();
 
         let as_of = Some(d("2026-11-30"));
-        assert_eq!(c.account_balance(id(&c, "Service Income"), as_of), Money::from_dollars(1_200));
-        assert_eq!(c.account_balance(id(&c, "Equipment"), as_of), Money::from_dollars(1_000));
+        assert_eq!(
+            c.account_balance(id(&c, "Service Income"), as_of),
+            Money::from_dollars(1_200)
+        );
+        assert_eq!(
+            c.account_balance(id(&c, "Equipment"), as_of),
+            Money::from_dollars(1_000)
+        );
         // 150 output less 150 input.
         assert_eq!(c.account_balance(vat_account, as_of), Money::ZERO);
 
@@ -794,7 +846,10 @@ mod tests {
                 .copied()
         };
         let sales = find(VatSide::Sales, VatKind::Standard, false).unwrap();
-        assert_eq!((sales.gross, sales.vat), (Money::from_dollars(1_150), Money::from_dollars(150)));
+        assert_eq!(
+            (sales.gross, sales.vat),
+            (Money::from_dollars(1_150), Money::from_dollars(150))
+        );
         let zero_sales = find(VatSide::Sales, VatKind::ZeroRated, false).unwrap();
         assert_eq!(zero_sales.gross, Money::from_dollars(200));
         let capital = find(VatSide::Purchases, VatKind::Standard, true).unwrap();
@@ -813,7 +868,11 @@ mod tests {
             })
             .unwrap();
         let mut vat = c
-            .vat_detail(d("2026-11-10"), false, &[(Money::from_dollars(100), Some(standard))])
+            .vat_detail(
+                d("2026-11-10"),
+                false,
+                &[(Money::from_dollars(100), Some(standard))],
+            )
             .unwrap();
         let (ar, income) = (id(&c, "Accounts Receivable"), id(&c, "Service Income"));
         let memo = move |vat| {
@@ -863,7 +922,8 @@ mod tests {
     fn rate_changes_apply_from_their_date() {
         let mut c = sa_company();
         let standard = c.default_vat_code().unwrap();
-        c.add_vat_rate(standard, d("2027-04-01"), rate("15.5")).unwrap();
+        c.add_vat_rate(standard, d("2027-04-01"), rate("15.5"))
+            .unwrap();
         let code = c.vat_code(standard).unwrap();
         assert_eq!(code.rate_on(d("2027-03-31")), rate("15"));
         assert_eq!(code.rate_on(d("2027-04-01")), rate("15.5"));

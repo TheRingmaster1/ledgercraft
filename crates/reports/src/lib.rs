@@ -24,11 +24,11 @@ pub use logo::logo_size;
 pub use report::{Cell, Report, Row, RowKind};
 pub use salestax::sales_tax_liability;
 pub use statement_pdf::{statement_pdf, statement_pdf_name};
-pub use vat::vat_return;
 pub use statements::{
     account_register, balance_sheet, profit_and_loss, profit_and_loss_by_class,
     reconciliation_report, transaction_list, trial_balance,
 };
+pub use vat::vat_return;
 
 /// The reports the app offers, for menus and the CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

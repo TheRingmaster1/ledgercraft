@@ -153,7 +153,11 @@ pub(crate) fn bill_to(c: &Company, customer: CustomerId) -> Vec<String> {
         }
         // A tax invoice names the buyer's VAT number.
         if c.uses_vat() && !contact.vat_number.trim().is_empty() {
-            bill_to.push(format!("{} no. {}", c.vat_label(), contact.vat_number.trim()));
+            bill_to.push(format!(
+                "{} no. {}",
+                c.vat_label(),
+                contact.vat_number.trim()
+            ));
         }
         if customer.tax.exempt && !c.uses_vat() {
             let cert = customer.tax.exemption.trim();
@@ -745,7 +749,11 @@ mod tests {
             .unwrap();
         let standard = c.vat_codes[0].id;
         let vat = c
-            .vat_detail(d("2026-11-10"), true, &[(Money::from_dollars(1_150), Some(standard))])
+            .vat_detail(
+                d("2026-11-10"),
+                true,
+                &[(Money::from_dollars(1_150), Some(standard))],
+            )
             .unwrap();
         let income = c.account_by_name("Service Income").unwrap().id;
         let invoice = TxnBody::Invoice(Invoice {

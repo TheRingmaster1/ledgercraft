@@ -58,56 +58,98 @@ const VAT201: Layout = &[
     rb(
         "1",
         "Standard rate (excluding capital goods and/or services)",
-        Source::Sales { kinds: STANDARD, capital: Some(false), vat: false },
+        Source::Sales {
+            kinds: STANDARD,
+            capital: Some(false),
+            vat: false,
+        },
     ),
     rb(
         "1A",
         "Standard rate (only capital goods and/or services)",
-        Source::Sales { kinds: STANDARD, capital: Some(true), vat: false },
+        Source::Sales {
+            kinds: STANDARD,
+            capital: Some(true),
+            vat: false,
+        },
     ),
     rb(
         "2",
         "Zero rate (excluding goods exported)",
-        Source::Sales { kinds: &[VatKind::ZeroRated], capital: None, vat: false },
+        Source::Sales {
+            kinds: &[VatKind::ZeroRated],
+            capital: None,
+            vat: false,
+        },
     ),
     rb(
         "2A",
         "Zero rate (only exported goods)",
-        Source::Sales { kinds: &[VatKind::ZeroRatedExport], capital: None, vat: false },
+        Source::Sales {
+            kinds: &[VatKind::ZeroRatedExport],
+            capital: None,
+            vat: false,
+        },
     ),
     rb(
         "3",
         "Exempt and non-supplies",
-        Source::Sales { kinds: &[VatKind::Exempt, VatKind::NoVat], capital: None, vat: false },
+        Source::Sales {
+            kinds: &[VatKind::Exempt, VatKind::NoVat],
+            capital: None,
+            vat: false,
+        },
     ),
     rb(
         "4",
         "Output tax on standard rate supplies (box 1)",
-        Source::Sales { kinds: STANDARD, capital: Some(false), vat: true },
+        Source::Sales {
+            kinds: STANDARD,
+            capital: Some(false),
+            vat: true,
+        },
     ),
     rb(
         "4A",
         "Output tax on capital goods and/or services (box 1A)",
-        Source::Sales { kinds: STANDARD, capital: Some(true), vat: true },
+        Source::Sales {
+            kinds: STANDARD,
+            capital: Some(true),
+            vat: true,
+        },
     ),
     rb("13", "Total output tax", Source::Sum(&["4", "4A"])),
-    rb("", "Calculation of input tax (input tax to be deducted)", Source::Heading),
+    rb(
+        "",
+        "Calculation of input tax (input tax to be deducted)",
+        Source::Heading,
+    ),
     rb(
         "14",
         "Capital goods and/or services supplied to you",
-        Source::Purchases { capital: Some(true), vat: true },
+        Source::Purchases {
+            capital: Some(true),
+            vat: true,
+        },
     ),
     rb(
         "15",
         "Other goods and/or services supplied to you (not capital goods)",
-        Source::Purchases { capital: Some(false), vat: true },
+        Source::Purchases {
+            capital: Some(false),
+            vat: true,
+        },
     ),
     rb("19", "Total input tax", Source::Sum(&["14", "15"])),
     rb("20", "VAT payable / (refundable)", Source::Less("13", "19")),
 ];
 
 const ALL_KINDS: &[VatKind] = &VatKind::ALL;
-const TAXABLE: &[VatKind] = &[VatKind::Standard, VatKind::ZeroRated, VatKind::ZeroRatedExport];
+const TAXABLE: &[VatKind] = &[
+    VatKind::Standard,
+    VatKind::ZeroRated,
+    VatKind::ZeroRatedExport,
+];
 
 /// A plain summary for any country.
 const SUMMARY: Layout = &[
@@ -115,25 +157,47 @@ const SUMMARY: Layout = &[
     rb(
         "A",
         "Taxable sales (including tax)",
-        Source::Sales { kinds: TAXABLE, capital: None, vat: false },
+        Source::Sales {
+            kinds: TAXABLE,
+            capital: None,
+            vat: false,
+        },
     ),
     rb(
         "B",
         "Exempt and other sales",
-        Source::Sales { kinds: &[VatKind::Exempt, VatKind::NoVat], capital: None, vat: false },
+        Source::Sales {
+            kinds: &[VatKind::Exempt, VatKind::NoVat],
+            capital: None,
+            vat: false,
+        },
     ),
     rb(
         "C",
         "Output tax",
-        Source::Sales { kinds: ALL_KINDS, capital: None, vat: true },
+        Source::Sales {
+            kinds: ALL_KINDS,
+            capital: None,
+            vat: true,
+        },
     ),
     rb("", "Purchases", Source::Heading),
     rb(
         "D",
         "Purchases (including tax)",
-        Source::Purchases { capital: None, vat: false },
+        Source::Purchases {
+            capital: None,
+            vat: false,
+        },
     ),
-    rb("E", "Input tax", Source::Purchases { capital: None, vat: true }),
+    rb(
+        "E",
+        "Input tax",
+        Source::Purchases {
+            capital: None,
+            vat: true,
+        },
+    ),
     rb("F", "Tax payable / (refundable)", Source::Less("C", "E")),
 ];
 

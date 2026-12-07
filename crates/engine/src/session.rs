@@ -928,8 +928,14 @@ mod tests {
         });
         s.execute_json(&post.to_string()).unwrap();
         let control = s.company().vat.as_ref().unwrap().account;
-        assert_eq!(s.company().account_balance(control, None), Money::from_dollars(15));
-        assert_eq!(s.company().account_balance(income, None), Money::from_dollars(100));
+        assert_eq!(
+            s.company().account_balance(control, None),
+            Money::from_dollars(15)
+        );
+        assert_eq!(
+            s.company().account_balance(income, None),
+            Money::from_dollars(100)
+        );
         // Once something has VAT, it cannot be switched off; undo can.
         assert!(s.execute_json(r#"{"command":"vat.disable"}"#).is_err());
         s.undo();

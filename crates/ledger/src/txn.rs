@@ -618,12 +618,9 @@ impl TxnBody {
     /// The amounts of the lines VAT is worked out on, as typed.
     pub fn line_amounts(&self) -> Option<Vec<Money>> {
         match self {
-            Self::Invoice(_) | Self::SalesReceipt(_) | Self::CreditMemo(_) => self
-                .sale()?
-                .lines
-                .iter()
-                .map(SalesLine::amount)
-                .collect(),
+            Self::Invoice(_) | Self::SalesReceipt(_) | Self::CreditMemo(_) => {
+                self.sale()?.lines.iter().map(SalesLine::amount).collect()
+            }
             Self::Bill(b) => Some(b.lines.iter().map(|l| l.amount).collect()),
             Self::Check(c) => Some(c.lines.iter().map(|l| l.amount).collect()),
             _ => Some(Vec::new()),

@@ -314,7 +314,14 @@ fn add_party(company: &mut Company, r: &Record, customer: bool, summary: &mut Im
         notes: r.get(&["NOTE", "NOTES"]).to_string(),
         ship_to: Address::default(),
         vat_number: r
-            .get(&["VAT NUMBER", "VAT NO", "VATNO", "TAX ID", "TAXID", "GST NUMBER"])
+            .get(&[
+                "VAT NUMBER",
+                "VAT NO",
+                "VATNO",
+                "TAX ID",
+                "TAXID",
+                "GST NUMBER",
+            ])
             .to_string(),
     };
     let result = if customer {

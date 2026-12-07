@@ -416,7 +416,9 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut VatState, out: &mut Vec<Act
 
     ui.add_space(10.0);
     ui.label(RichText::new("Registration").strong());
-    let input = s.settings.get_or_insert_with(|| SettingsInput::from(settings));
+    let input = s
+        .settings
+        .get_or_insert_with(|| SettingsInput::from(settings));
     egui::Grid::new("vat_settings")
         .num_columns(2)
         .spacing([12.0, 6.0])
@@ -477,7 +479,10 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut VatState, out: &mut Vec<Act
                 .selected_text(shown)
                 .width(240.0)
                 .show_ui(ui, |ui| {
-                    if ui.selectable_label(own.is_none(), "Same as Preferences").clicked() {
+                    if ui
+                        .selectable_label(own.is_none(), "Same as Preferences")
+                        .clicked()
+                    {
                         out.push(Action::Run {
                             cmd: Command::CompanySetCurrency {
                                 currency: String::new(),
@@ -531,7 +536,9 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut VatState, out: &mut Vec<Act
         ui.add_space(10.0);
         if ui
             .button(format!("Switch Off {label}"))
-            .on_hover_text("Go back to US-style sales tax. Possible until a document has VAT on it.")
+            .on_hover_text(
+                "Go back to US-style sales tax. Possible until a document has VAT on it.",
+            )
             .clicked()
         {
             out.push(Action::Run {
@@ -603,7 +610,9 @@ fn codes(ui: &mut Ui, c: &Company, s: &mut VatState, out: &mut Vec<Action>) {
                     if k.kind.has_rate()
                         && ui
                             .small_button("New Rate…")
-                            .on_hover_text("A rate change from a date, such as one announced in a budget")
+                            .on_hover_text(
+                                "A rate change from a date, such as one announced in a budget",
+                            )
                             .clicked()
                     {
                         s.new_rate = Some((k.id, today.to_string(), String::new()));
@@ -642,7 +651,11 @@ fn codes(ui: &mut Ui, c: &Company, s: &mut VatState, out: &mut Vec<Action>) {
                 if ui.button("Add Rate").clicked() {
                     match (Date::parse(from), TaxRate::parse(rate)) {
                         (Ok(from), Ok(rate)) => out.push(Action::Run {
-                            cmd: Command::VatAddRate { id: *id, from, rate },
+                            cmd: Command::VatAddRate {
+                                id: *id,
+                                from,
+                                rate,
+                            },
                             reset: Reset::VatCode,
                         }),
                         (Err(e), _) => out.push(Action::Error(format!("From: {e}"))),

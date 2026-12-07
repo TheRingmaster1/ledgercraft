@@ -688,7 +688,6 @@ fn purchase_vat(
         .map_err(|e| e.to_string())
 }
 
-
 // ----- shared pieces ----------------------------------------------------------
 
 /// Keeps exactly one empty line at the end of a form's lines (and at least
@@ -2512,7 +2511,10 @@ pub(crate) mod tests {
             .vat_detail(
                 d("2026-11-11"),
                 false,
-                &[(Money::from_dollars(200), Some(standard)), (Money::from_dollars(50), None)],
+                &[
+                    (Money::from_dollars(200), Some(standard)),
+                    (Money::from_dollars(50), None),
+                ],
             )
             .unwrap();
         let check = TxnBody::Check(Check {

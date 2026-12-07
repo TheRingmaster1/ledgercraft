@@ -1,9 +1,9 @@
 use ledgercraft_core::{Date, Money};
 use ledgercraft_ledger::{
     AccountId, AccountType, Address, Company, Contact, CustomerId, CustomerTax, FeedEntry,
-    ImportedTax, ItemId, ItemSpec, LedgerResult, OpeningBalances, RecurringId, VatCodeId, VatKind,
-    VatSettings, VatSetup, RecurringSpec,
-    TaxComponentId, TaxGroupId, TaxRate, TxnBody, TxnClassId, TxnId, TxnTemplate, VendorId,
+    ImportedTax, ItemId, ItemSpec, LedgerResult, OpeningBalances, RecurringId, RecurringSpec,
+    TaxComponentId, TaxGroupId, TaxRate, TxnBody, TxnClassId, TxnId, TxnTemplate, VatCodeId,
+    VatKind, VatSettings, VatSetup, VendorId,
 };
 use serde::{Deserialize, Serialize};
 
