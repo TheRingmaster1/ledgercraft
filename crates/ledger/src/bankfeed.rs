@@ -256,6 +256,7 @@ fn feed_body(
     if amount.is_negative() {
         let out = amount.checked_neg().ok_or(LedgerError::Overflow)?;
         return Ok(TxnBody::Check(Check {
+            vat: None,
             payee: None,
             pay_from: account,
             lines: vec![AccountLine {
@@ -325,6 +326,7 @@ mod tests {
         let checking = c.account_by_name("Checking").unwrap().id;
         let rent = c.account_by_name("Rent").unwrap().id;
         let check = TxnBody::Check(Check {
+            vat: None,
             payee: None,
             pay_from: checking,
             lines: vec![AccountLine {

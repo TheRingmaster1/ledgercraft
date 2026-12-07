@@ -43,6 +43,18 @@ A company file is UTF-8 JSON:
   skipped; the next is counted from `start`), `end` (optional), `mode`
   (`remind` or `automatic`), `active`, and `template`: the transaction's
   `date`, `memo`, `body` and `class`. Left out when there are none.
+* `vat`, when the company charges VAT or GST instead of sales tax: `label`
+  ("VAT" or "GST"), `number`, `account` (the VAT control account),
+  `inclusive` (new forms' default), `period_months`, `period_end_month` and
+  `return_form` (`vat201` or `summary`). `vat_codes`: id, `name`, `kind`
+  (`standard`, `zero_rated`, `zero_rated_export`, `exempt`, `no_vat`),
+  `rates` (each `{from, rate}`) and `active`.
+* An invoice, sales receipt, credit memo, bill or check's `vat` is the VAT
+  worked out when it was recorded: `account`, `inclusive` (the line amounts
+  include VAT) and `lines`, one per document line in order, each `{code,
+  name, kind, rate, vat}`. A line's amount without VAT is its amount less
+  its `vat` when inclusive. A contact's `vat_number` is printed on tax
+  invoices. `info.own_currency` shows the company in `info.currency`.
 * `classes` are the transaction classes (departments, locations, lines of
   business): id, `name` and `active`. A transaction's `class` is the id of
   the class it belongs to. Both are left out when there are none, so older

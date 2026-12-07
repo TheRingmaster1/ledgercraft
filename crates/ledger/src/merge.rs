@@ -42,14 +42,17 @@ impl TxnBody {
             Self::Invoice(i) => {
                 out.push(&mut i.ar_account);
                 sale_accounts(&mut out, &mut i.lines, &mut i.tax);
+                out.extend(i.vat.as_mut().map(|v| &mut v.account));
             }
             Self::SalesReceipt(r) => {
                 out.push(&mut r.deposit_to);
                 sale_accounts(&mut out, &mut r.lines, &mut r.tax);
+                out.extend(r.vat.as_mut().map(|v| &mut v.account));
             }
             Self::CreditMemo(m) => {
                 out.push(&mut m.ar_account);
                 sale_accounts(&mut out, &mut m.lines, &mut m.tax);
+                out.extend(m.vat.as_mut().map(|v| &mut v.account));
             }
             Self::ReceivePayment(p) => {
                 out.push(&mut p.deposit_to);
@@ -62,6 +65,7 @@ impl TxnBody {
             Self::Bill(b) => {
                 out.push(&mut b.ap_account);
                 out.extend(b.lines.iter_mut().map(|l| &mut l.account));
+                out.extend(b.vat.as_mut().map(|v| &mut v.account));
             }
             Self::PayBill(p) => {
                 out.push(&mut p.pay_from);
@@ -70,6 +74,7 @@ impl TxnBody {
             Self::Check(c) => {
                 out.push(&mut c.pay_from);
                 out.extend(c.lines.iter_mut().map(|l| &mut l.account));
+                out.extend(c.vat.as_mut().map(|v| &mut v.account));
             }
             Self::Deposit(d) => {
                 out.push(&mut d.deposit_to);
@@ -248,6 +253,9 @@ impl Company {
         for rule in &mut self.bank_rules {
             swap(&mut rule.category);
         }
+        if let Some(v) = &mut self.vat {
+            swap(&mut v.account);
+        }
         for link in &mut self.feed_links {
             swap(&mut link.account);
         }
@@ -396,6 +404,7 @@ mod tests {
         let b = c.add_vendor(contact("Canyon Lumber Supply")).unwrap();
         let check = |vendor| {
             TxnBody::Check(Check {
+                vat: None,
                 payee: Some(Party::Vendor(vendor)),
                 pay_from: acct(&c, "Checking"),
                 lines: vec![AccountLine {
@@ -456,6 +465,7 @@ mod tests {
             amount: Money::from_dollars(25),
         };
         let check = TxnBody::Check(Check {
+            vat: None,
             payee: None,
             pay_from: acct(&c, "Checking"),
             lines: vec![line(supplies), line(postage)],

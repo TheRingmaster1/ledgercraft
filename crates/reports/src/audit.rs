@@ -203,6 +203,7 @@ mod tests {
         // walk-in sale at the shop (Utah).
         let invoice = |dollars, ship_to| {
             TxnBody::Invoice(Invoice {
+                vat: None,
                 customer: utah,
                 due_date: date,
                 ar_account: ar,
@@ -219,6 +220,7 @@ mod tests {
         };
         c.post(date, "2", "", invoice(300, Some(idaho))).unwrap();
         let receipt = SalesReceipt {
+            vat: None,
             customer: None,
             deposit_to: c.account_by_name("Checking").unwrap().id,
             method: "Cash".into(),

@@ -148,28 +148,21 @@ day to day; weighted by depth, LedgerCraft 0.2 covers roughly 25% of it.
 ## International: VAT and GST (requested on GitHub)
 
 A South African business moving from QuickBooks Desktop asked for VAT
-support and offered to test it. Today LedgerCraft knows only US-style sales
-tax, and the currency is a display preference for the whole app. The plan:
+support and offered to test it. See docs/vat.md.
 
-1. Per-company settings: the tax system (US sales tax, or VAT/GST), the
-   currency (e.g. ZAR, R) and the company's VAT registration number, stored
-   in the company file rather than in Preferences
-2. VAT rates per company, with dates they change (e.g. standard 15%,
-   zero-rated, exempt), chosen per line and defaulted from the item, customer
-   or vendor
-3. Output VAT on sales (invoices, sales receipts, credit memos, refunds) and
-   input VAT on purchases (bills, checks, card purchases), each posted to a
-   VAT control account
-4. VAT-inclusive pricing: amounts typed with VAT included, and the VAT split
-   out (a per-form switch, with a company default)
-5. A VAT return report for a tax period (output VAT, input VAT, net payable or
-   refundable), laid out for South Africa's VAT201 first, with the box layout
-   kept as data so other countries' returns (UK VAT100, Australian BAS, NZ
-   GST101…) can be added; Pay VAT and VAT refunds
-6. Tax invoices: "Tax Invoice" titles and the VAT numbers of both parties on
-   PDFs where the law requires them
-7. Testing with South African users before release; then GST (Australia, New
-   Zealand, Canada) on the same foundations
+1. ~~Per-company settings: VAT or sales tax, currency, VAT number~~ (done)
+2. ~~VAT codes with dated rates (standard, zero-rated, export, exempt), chosen
+   per line~~ (done); next: a default code per item, customer and vendor
+3. ~~Output VAT on invoices, sales receipts and credit memos; input VAT on bills
+   and checks, posted to a VAT control account~~ (done)
+4. ~~VAT-inclusive amounts, per form with a company default~~ (done)
+5. ~~A VAT return for a period, VAT201 and a summary, with the layout kept as
+   data~~ (done); next: VAT201 adjustment boxes (5–12, 16–18), UK VAT100,
+   Australian BAS, NZ GST101; a Pay VAT window (today: a check to the VAT
+   control account)
+6. ~~Tax invoices and credit notes with both parties' VAT numbers~~ (done)
+7. Testing with South African users before release (in progress); then
+   Canada (GST/HST/PST) on the same foundations
 
 ## Later (M3: small business)
 

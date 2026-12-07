@@ -22,6 +22,7 @@ mod recurring;
 mod salestax;
 mod template;
 mod txn;
+mod vat;
 
 pub use account::{Account, AccountType, Class};
 pub use bankfeed::{BankRule, FeedAction, FeedEntry, FeedLine, FeedLink, MATCH_DAYS};
@@ -31,7 +32,7 @@ pub use company::{Company, CompanyInfo, LedgerEntry};
 pub use error::{LedgerError, LedgerResult};
 pub use ids::{
     AccountId, CustomerId, ItemId, RecurringId, TaxComponentId, TaxGroupId, TxnClassId, TxnId,
-    VendorId,
+    VatCodeId, VendorId,
 };
 pub use item::{Item, ItemKind, ItemSpec};
 pub use opening::{
@@ -40,6 +41,10 @@ pub use opening::{
 pub use party::{Address, Contact, Customer, Party, Vendor};
 pub use print::{base64_decode, base64_encode, Logo, PdfTemplate, PrintStyle, LOGO_MAX_BYTES};
 pub use reconcile::{ReconcileItem, Reconciliation};
+pub use vat::{
+    vat_on, NewVatCode, VatActivity, VatCode, VatDetail, VatKind, VatLine, VatReturnForm,
+    VatSettings, VatSetup, VatSide,
+};
 pub use recurring::{
     can_recur, Frequency, Recurring, RecurringMode, RecurringSpec, TxnTemplate, MAX_CATCH_UP,
 };

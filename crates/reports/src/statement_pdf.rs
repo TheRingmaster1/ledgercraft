@@ -449,6 +449,7 @@ mod tests {
     fn invoice(c: &Company, customer: CustomerId, due: &str, dollars: i64) -> TxnBody {
         let sales = c.account_by_name("Service Income").unwrap().id;
         TxnBody::Invoice(Invoice {
+            vat: None,
             customer,
             due_date: d(due),
             ar_account: c.account_by_name("Accounts Receivable").unwrap().id,

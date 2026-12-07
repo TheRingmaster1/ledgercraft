@@ -25,8 +25,14 @@ pub struct CompanyInfo {
     /// First month of the fiscal year, 1–12.
     #[serde(default = "january")]
     pub fiscal_year_start_month: u32,
+    /// The currency's code (USD, ZAR…), used when printing from the CLI,
+    /// and on screen when `own_currency` is set.
     #[serde(default = "usd")]
     pub currency: String,
+    /// Show this company's amounts in `currency`, whatever Preferences says
+    /// (a company kept in rand beside others in dollars).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_currency: bool,
     /// The look of printed documents, and the logo on them.
     #[serde(default)]
     pub print: crate::PrintStyle,
@@ -92,6 +98,12 @@ pub struct Company {
     /// Recurring transactions with their schedules.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recurring: Vec<crate::Recurring>,
+    /// The VAT (or GST) registration, when the company charges VAT rather
+    /// than sales tax.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vat: Option<crate::VatSettings>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vat_codes: Vec<crate::VatCode>,
     #[serde(default)]
     next_id: u64,
 }
@@ -108,6 +120,7 @@ impl Company {
                 phone: String::new(),
                 fiscal_year_start_month: 1,
                 currency: usd(),
+                own_currency: false,
                 print: crate::PrintStyle::default(),
             },
             accounts: Vec::new(),
@@ -125,6 +138,8 @@ impl Company {
             audit: Vec::new(),
             classes: Vec::new(),
             recurring: Vec::new(),
+            vat: None,
+            vat_codes: Vec::new(),
             next_id: 0,
         }
     }
@@ -145,6 +160,24 @@ impl Company {
         self.next_id
     }
 
+    /// Shows the company's amounts in its own currency (`Some(code)`, e.g.
+    /// "ZAR"), or in the one chosen in Preferences (`None`).
+    pub fn set_currency(&mut self, code: Option<&str>) -> LedgerResult<()> {
+        match code.map(str::trim) {
+            Some(code) => {
+                if code.len() != 3 || !code.chars().all(|c| c.is_ascii_alphabetic()) {
+                    return Err(LedgerError::Invalid(format!(
+                        "{code:?} is not a three-letter currency code"
+                    )));
+                }
+                self.info.currency = code.to_ascii_uppercase();
+                self.info.own_currency = true;
+            }
+            None => self.info.own_currency = false,
+        }
+        Ok(())
+    }
+
     /// After loading a file, make sure new ids never collide with existing ones.
     pub fn repair_next_id(&mut self) {
         let max = self
@@ -159,6 +192,7 @@ impl Company {
             .chain(self.tax_groups.iter().map(|g| g.id.0))
             .chain(self.classes.iter().map(|k| k.id.0))
             .chain(self.recurring.iter().map(|r| r.id.0))
+            .chain(self.vat_codes.iter().map(|c| c.id.0))
             .max()
             .unwrap_or(0);
         self.next_id = self.next_id.max(max);
@@ -651,6 +685,7 @@ impl Company {
     /// any: that transaction's own payment amounts are left out when checking
     /// what is still open, so an edited payment can apply them again.
     fn validate_for(&self, body: &TxnBody, editing: Option<TxnId>) -> LedgerResult<()> {
+        self.validate_vat(body)?;
         match body {
             TxnBody::Journal(j) => {
                 if j.lines.len() < 2 {
@@ -1181,6 +1216,7 @@ mod tests {
 
     fn invoice(c: &Company, cust: CustomerId, cents: i64) -> TxnBody {
         TxnBody::Invoice(Invoice {
+            vat: None,
             customer: cust,
             due_date: d("2026-02-01"),
             ar_account: acct(c, "Accounts Receivable"),
@@ -1332,6 +1368,7 @@ mod tests {
             .unwrap();
         // Same type only.
         let bill = TxnBody::Bill(Bill {
+            vat: None,
             vendor: vend,
             due_date: d("2026-02-01"),
             ap_account: acct(&c, "Accounts Payable"),
@@ -1344,6 +1381,7 @@ mod tests {
         assert!(c.update(inv, d("2026-01-02"), "", "", bill).is_err());
         // Invalid content is refused and changes nothing.
         let empty = TxnBody::Invoice(Invoice {
+            vat: None,
             customer: cust,
             due_date: d("2026-02-01"),
             ar_account: acct(&c, "Accounts Receivable"),
@@ -1464,6 +1502,7 @@ mod tests {
                 "B-7",
                 "",
                 TxnBody::Bill(Bill {
+                    vat: None,
                     vendor: vend,
                     due_date: d("2026-02-04"),
                     ap_account: acct(&c, "Accounts Payable"),
@@ -1563,6 +1602,7 @@ mod tests {
 
     fn credit(c: &Company, cust: CustomerId, cents: i64, applied: Vec<Applied>) -> TxnBody {
         TxnBody::CreditMemo(crate::CreditMemo {
+            vat: None,
             customer: cust,
             ar_account: acct(c, "Accounts Receivable"),
             lines: lines(c, cents),
@@ -1589,6 +1629,7 @@ mod tests {
     fn a_sales_receipt_is_paid_on_the_spot() {
         let (mut c, cust, _) = setup();
         let receipt = TxnBody::SalesReceipt(crate::SalesReceipt {
+            vat: None,
             customer: Some(cust),
             deposit_to: acct(&c, "Undeposited Funds"),
             method: "Cash".into(),
@@ -1609,6 +1650,7 @@ mod tests {
         // A walk-in sale needs no customer, but must go to a bank or
         // Undeposited Funds.
         let walk_in = TxnBody::SalesReceipt(crate::SalesReceipt {
+            vat: None,
             customer: None,
             deposit_to: acct(&c, "Rent"),
             method: String::new(),

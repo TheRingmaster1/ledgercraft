@@ -336,6 +336,15 @@ impl Company {
             TxnBody::Bill(bill) => bill.due_date = shift(bill.due_date),
             _ => {}
         }
+        // VAT at the rates in force on the new date.
+        let amounts = body.line_amounts().ok_or(LedgerError::Overflow)?;
+        let revat = match body.vat() {
+            Some(detail) => Some(self.revat(detail, date, &amounts)?),
+            None => None,
+        };
+        if let (Some(new), Some(slot)) = (revat, body.vat_mut()) {
+            *slot = new;
+        }
         Ok(body)
     }
 
@@ -438,6 +447,7 @@ mod tests {
             date: d("2026-01-31"),
             memo: "Rent".into(),
             body: TxnBody::Check(Check {
+                vat: None,
                 payee: None,
                 pay_from: id("Checking"),
                 lines: vec![AccountLine {
@@ -544,6 +554,7 @@ mod tests {
             .unwrap();
         let id = |c: &Company, n: &str| c.account_by_name(n).unwrap().id;
         let bill = TxnBody::Bill(crate::Bill {
+            vat: None,
             vendor,
             due_date: d("2026-02-15"),
             ap_account: id(&c, "Accounts Payable"),

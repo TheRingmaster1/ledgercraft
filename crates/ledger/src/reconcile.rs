@@ -266,6 +266,7 @@ mod tests {
         });
         let check = |c: &Company, amount| {
             TxnBody::Check(Check {
+                vat: None,
                 payee: None,
                 pay_from: checking,
                 lines: vec![AccountLine {

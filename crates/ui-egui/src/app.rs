@@ -285,7 +285,14 @@ impl LedgerApp {
     /// are set again only when one of them, or the system's light or dark
     /// mode while following it, changes.
     fn apply_prefs(&mut self, ctx: &egui::Context) {
-        crate::currency::set(self.prefs.currency);
+        // A company kept in its own currency shows it, whatever Preferences says.
+        let own = self
+            .session
+            .as_ref()
+            .map(Session::company)
+            .filter(|c| c.info.own_currency)
+            .and_then(|c| crate::currency::Currency::from_code(&c.info.currency));
+        crate::currency::set(own.unwrap_or(self.prefs.currency));
         let text = (self.prefs.font, self.prefs.text_size);
         if self.applied_text != Some(text) {
             theme::set_text(ctx, text.0, text.1);
@@ -753,6 +760,12 @@ impl LedgerApp {
             Action::InvoicePdf(id) => self.save_invoice_pdf(id),
             Action::Statement(customer) => self.statement = Some(StatementForm::new(customer)),
             Action::FindTaxGroup(id) => self.find_tax_group(id),
+            Action::VatReturn(from, to) => {
+                self.reports.kind = ledgercraft_reports::ReportKind::VatReturn;
+                self.reports.from = from.to_string();
+                self.reports.to = to.to_string();
+                self.page = Page::Reports;
+            }
             Action::SstFilesUsed {
                 state,
                 rates,
@@ -1050,6 +1063,14 @@ impl LedgerApp {
         if self.run(cmd, Reset::Nothing).is_some() {
             self.import_lists = None;
             self.import_report = Some(summary);
+        }
+    }
+
+    /// "Sales Tax", or "VAT" / "GST" for a company that charges it.
+    fn tax_label(&self) -> String {
+        match self.session.as_ref().map(Session::company) {
+            Some(c) if c.uses_vat() => c.vat_label().to_string(),
+            _ => "Sales Tax".into(),
         }
     }
 
@@ -1436,6 +1457,7 @@ impl LedgerApp {
                         if !has_company {
                             ui.disable();
                         }
+                        let tax = self.tax_label();
                         for (label, page) in [
                             ("Chart of Accounts", Page::Accounts),
                             ("Customers", Page::Customers),
@@ -1443,7 +1465,7 @@ impl LedgerApp {
                             ("Products and Services", Page::Items),
                             ("Classes", Page::Classes),
                             ("Recurring Transactions", Page::Recurring),
-                            ("Sales Tax", Page::SalesTax),
+                            (tax.as_str(), Page::SalesTax),
                         ] {
                             if ui.button(label).clicked() {
                                 ui.close();
@@ -1522,7 +1544,11 @@ impl LedgerApp {
                         if !has_company {
                             ui.disable();
                         }
-                        for kind in ledgercraft_reports::ReportKind::ALL {
+                        let company = self.session.as_ref().map(Session::company);
+                        let shown = ledgercraft_reports::ReportKind::ALL
+                            .into_iter()
+                            .filter(|k| company.is_none_or(|c| k.applies_to(c)));
+                        for kind in shown {
                             if ui.button(kind.label()).clicked() {
                                 ui.close();
                                 self.reports.kind = kind;
@@ -1597,6 +1623,7 @@ impl LedgerApp {
                 ui.add_space(12.0);
                 // Places to go; forms are under Create below, on Home and in
                 // the menus.
+                let tax = self.tax_label();
                 let items: [(&str, Page); 9] = [
                     ("Home", Page::Home),
                     ("Chart of Accounts", Page::Accounts),
@@ -1604,7 +1631,7 @@ impl LedgerApp {
                     ("Vendors", Page::Vendors),
                     ("Products & Services", Page::Items),
                     ("Transactions", Page::Transactions),
-                    ("Sales Tax", Page::SalesTax),
+                    (tax.as_str(), Page::SalesTax),
                     ("Reports", Page::Reports),
                     ("Reconcile", Page::Reconcile),
                 ];

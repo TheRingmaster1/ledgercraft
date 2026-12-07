@@ -11,7 +11,7 @@ use ledgercraft_ledger::{
     AccountId, AccountLine, AccountType, Address, Applied, Bill, Check, Company, CreditMemo,
     CustomerId, Deposit, Invoice, InvoiceTax, ItemId, JournalEntry, JournalLine, Party, PayBill,
     ReceivePayment, Refund, SalesLine, SalesReceipt, TaxGroupId, Transaction, TxnBody, TxnClassId,
-    TxnId, VendorId,
+    TxnId, VatCodeId, VatDetail, VendorId,
 };
 
 use crate::widgets::{self, field, money_label};
@@ -36,6 +36,10 @@ pub(crate) struct SalesLineInput {
     pub account: Option<AccountId>,
     /// Sales tax is not charged on this line.
     pub no_tax: bool,
+    /// The line's VAT code (VAT companies); none for no VAT.
+    pub vat_code: Option<VatCodeId>,
+    /// `vat_code` has been chosen: a new line takes the default code once.
+    pub vat_set: bool,
 }
 
 impl SalesLineInput {
@@ -72,6 +76,8 @@ pub(crate) struct InvoiceForm {
     pub ship_to: Option<Address>,
     /// The class (department, location…) it belongs to.
     pub class: Option<TxnClassId>,
+    /// Amounts typed include VAT; `None` until chosen (the company's default).
+    pub vat_inclusive: Option<bool>,
 }
 
 impl Default for InvoiceForm {
@@ -91,6 +97,7 @@ impl Default for InvoiceForm {
             amounts: BTreeMap::new(),
             ship_to: None,
             class: None,
+            vat_inclusive: None,
         }
     }
 }
@@ -150,6 +157,9 @@ pub(crate) struct AccountLineInput {
     pub account: Option<AccountId>,
     pub description: String,
     pub amount: String,
+    /// The line's VAT code (VAT companies); none for no VAT.
+    pub vat_code: Option<VatCodeId>,
+    pub vat_set: bool,
 }
 
 impl AccountLineInput {
@@ -173,6 +183,8 @@ pub(crate) struct LinesForm {
     pub memo: String,
     pub lines: Vec<AccountLineInput>,
     pub class: Option<TxnClassId>,
+    /// Amounts typed include VAT; `None` until chosen (the company's default).
+    pub vat_inclusive: Option<bool>,
 }
 
 impl Default for LinesForm {
@@ -188,6 +200,7 @@ impl Default for LinesForm {
             memo: String::new(),
             lines: vec![AccountLineInput::default()],
             class: None,
+            vat_inclusive: None,
         }
     }
 }
@@ -305,7 +318,10 @@ impl Forms {
         let number = t.number.clone();
         let memo = t.memo.clone();
         // Invoices, sales receipts and credit memos share their lines and tax.
-        let sale_form = |customer, lines: &[SalesLine], tax: &Option<InvoiceTax>| InvoiceForm {
+        let sale_form = |customer,
+                         lines: &[SalesLine],
+                         tax: &Option<InvoiceTax>,
+                         vat: &Option<VatDetail>| InvoiceForm {
             editing,
             class: t.class,
             customer,
@@ -314,15 +330,19 @@ impl Forms {
             memo: memo.clone(),
             lines: lines
                 .iter()
-                .map(|l| SalesLineInput {
+                .enumerate()
+                .map(|(i, l)| SalesLineInput {
                     item: l.item,
                     description: l.description.clone(),
                     qty: l.qty.to_string(),
                     rate: l.rate.to_plain_string(),
                     account: Some(l.account),
                     no_tax: !l.taxable,
+                    vat_code: vat_code_of(vat.as_ref(), i),
+                    vat_set: vat.is_some(),
                 })
                 .collect(),
+            vat_inclusive: vat.as_ref().map(|v| v.inclusive),
             tax_group: tax.as_ref().map(|t| t.group),
             recorded_tax: tax.as_ref().and_then(InvoiceTax::total),
             ..InvoiceForm::default()
@@ -332,7 +352,7 @@ impl Forms {
                 self.invoice = InvoiceForm {
                     due: inv.due_date.to_string(),
                     ship_to: inv.ship_to.clone(),
-                    ..sale_form(Some(inv.customer), &inv.lines, &inv.tax)
+                    ..sale_form(Some(inv.customer), &inv.lines, &inv.tax, &inv.vat)
                 };
                 FormKind::Invoice
             }
@@ -340,14 +360,14 @@ impl Forms {
                 self.sales_receipt = InvoiceForm {
                     deposit_to: Some(r.deposit_to),
                     method: r.method.clone(),
-                    ..sale_form(r.customer, &r.lines, &r.tax)
+                    ..sale_form(r.customer, &r.lines, &r.tax, &r.vat)
                 };
                 FormKind::SalesReceipt
             }
             TxnBody::CreditMemo(m) => {
                 self.credit_memo = InvoiceForm {
                     amounts: applied_amounts(&m.applied),
-                    ..sale_form(Some(m.customer), &m.lines, &m.tax)
+                    ..sale_form(Some(m.customer), &m.lines, &m.tax, &m.vat)
                 };
                 FormKind::CreditMemo
             }
@@ -407,7 +427,8 @@ impl Forms {
                     due: b.due_date.to_string(),
                     number,
                     memo,
-                    lines: account_line_inputs(&b.lines),
+                    lines: account_line_inputs(&b.lines, b.vat.as_ref()),
+                    vat_inclusive: b.vat.as_ref().map(|v| v.inclusive),
                 };
                 FormKind::Bill
             }
@@ -422,7 +443,8 @@ impl Forms {
                     due: String::new(),
                     number,
                     memo,
-                    lines: account_line_inputs(&ch.lines),
+                    lines: account_line_inputs(&ch.lines, ch.vat.as_ref()),
+                    vat_inclusive: ch.vat.as_ref().map(|v| v.inclusive),
                 };
                 FormKind::Check
             }
@@ -437,7 +459,8 @@ impl Forms {
                     due: String::new(),
                     number,
                     memo,
-                    lines: account_line_inputs(&d.lines),
+                    lines: account_line_inputs(&d.lines, None),
+                    vat_inclusive: None,
                 };
                 FormKind::Deposit
             }
@@ -480,16 +503,191 @@ fn applied_amounts(applied: &[Applied]) -> BTreeMap<TxnId, String> {
         .collect()
 }
 
-fn account_line_inputs(lines: &[AccountLine]) -> Vec<AccountLineInput> {
+fn account_line_inputs(lines: &[AccountLine], vat: Option<&VatDetail>) -> Vec<AccountLineInput> {
     lines
         .iter()
-        .map(|l| AccountLineInput {
+        .enumerate()
+        .map(|(i, l)| AccountLineInput {
             account: Some(l.account),
             description: l.description.clone(),
             amount: l.amount.to_plain_string(),
+            vat_code: vat_code_of(vat, i),
+            vat_set: vat.is_some(),
         })
         .collect()
 }
+
+/// Line `i`'s VAT code on a recorded document.
+fn vat_code_of(vat: Option<&VatDetail>, i: usize) -> Option<VatCodeId> {
+    vat.and_then(|v| v.lines.get(i)).and_then(|l| l.code)
+}
+
+// ----- VAT --------------------------------------------------------------------------
+
+/// The VAT code column's width, with its gap.
+const VAT_COMBO_WIDTH: f32 = 120.0 + 8.0;
+
+/// Whether a form's amounts include VAT: as chosen, else the company's default.
+fn inclusive(c: &Company, choice: Option<bool>) -> bool {
+    choice.unwrap_or_else(|| c.vat.as_ref().is_some_and(|v| v.inclusive))
+}
+
+/// "Amounts include VAT", above the lines of a VAT company's forms.
+fn inclusive_box(ui: &mut Ui, c: &Company, choice: &mut Option<bool>) {
+    let mut on = inclusive(c, *choice);
+    let label = c.vat_label();
+    if ui
+        .checkbox(&mut on, format!("Amounts include {label}"))
+        .on_hover_text(format!(
+            "Type amounts as charged in full, with {label} in them; the {label} is worked \
+             out of them. Untick to have {label} added on top."
+        ))
+        .changed()
+    {
+        *choice = Some(on);
+    }
+}
+
+/// The code a line uses: as chosen, or (not yet chosen) the default.
+fn line_vat_code(c: &Company, code: Option<VatCodeId>, set: bool) -> Option<VatCodeId> {
+    if set {
+        code
+    } else {
+        c.default_vat_code()
+    }
+}
+
+/// A line's VAT code picker: the active codes, the chosen one (even if made
+/// inactive since), and No VAT. A line not given one yet takes the default.
+fn vat_code_combo(
+    ui: &mut Ui,
+    salt: impl std::hash::Hash,
+    c: &Company,
+    code: &mut Option<VatCodeId>,
+    set: &mut bool,
+) {
+    if !*set {
+        *code = c.default_vat_code();
+        *set = true;
+    }
+    let shown = code
+        .and_then(|id| c.vat_code(id))
+        .map_or_else(|| "No VAT".to_string(), |k| k.name.clone());
+    let chosen = *code;
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(shown)
+        .width(VAT_COMBO_WIDTH - 8.0)
+        .show_ui(ui, |ui| {
+            for k in c
+                .vat_codes
+                .iter()
+                .filter(|k| k.active || chosen == Some(k.id))
+            {
+                ui.selectable_value(code, Some(k.id), k.name.as_str());
+            }
+            ui.selectable_value(code, None, "No VAT")
+                .on_hover_text("Outside VAT: wages, bank charges, transfers, loan repayments");
+        });
+}
+
+/// Subtotal without VAT, the VAT at each rate, and the total; returns the
+/// total. `lines` are each line's amount as typed, and its code.
+fn vat_totals(
+    ui: &mut Ui,
+    c: &Company,
+    date: &str,
+    inclusive: bool,
+    lines: &[(Money, Option<VatCodeId>)],
+    total_label: &str,
+) -> Money {
+    let typed = lines_sum(lines);
+    let label = c.vat_label();
+    let detail = match Date::parse(date) {
+        Ok(date) => c.vat_detail(date, inclusive, lines),
+        Err(_) => {
+            ui.label(
+                RichText::new(format!("Enter the date to work out the {label}."))
+                    .color(theme::muted()),
+            );
+            total_row(ui, total_label, typed);
+            return typed;
+        }
+    };
+    let detail = match detail {
+        Ok(Some(detail)) => detail,
+        Ok(None) => {
+            total_row(ui, total_label, typed);
+            return typed;
+        }
+        Err(e) => {
+            ui.label(RichText::new(e.to_string()).color(theme::negative()));
+            total_row(ui, total_label, typed);
+            return typed;
+        }
+    };
+    let vat = detail.total().unwrap_or(Money::ZERO);
+    let (net, total) = if inclusive {
+        (typed.saturating_sub(vat), typed)
+    } else {
+        (typed, typed.saturating_add(vat))
+    };
+    total_row(ui, &format!("Subtotal (excl. {label})"), net);
+    let mut by_rate: Vec<(ledgercraft_ledger::TaxRate, Money)> = Vec::new();
+    for l in detail.lines.iter().filter(|l| !l.rate.is_zero()) {
+        match by_rate.iter_mut().find(|(r, _)| *r == l.rate) {
+            Some((_, m)) => *m = m.saturating_add(l.vat),
+            None => by_rate.push((l.rate, l.vat)),
+        }
+    }
+    if by_rate.is_empty() {
+        by_rate.push((ledgercraft_ledger::TaxRate::ZERO, Money::ZERO));
+    }
+    for (rate, amount) in &by_rate {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("{label} {rate}")).color(theme::muted()));
+            ui.label(currency::format(*amount));
+        });
+    }
+    total_row(ui, total_label, total);
+    total
+}
+
+fn lines_sum(lines: &[(Money, Option<VatCodeId>)]) -> Money {
+    lines
+        .iter()
+        .fold(Money::ZERO, |acc, (m, _)| acc.saturating_add(*m))
+}
+
+/// The account lines' VAT codes, for the lines [`build_lines`] keeps.
+fn account_line_codes(c: &Company, lines: &[AccountLineInput]) -> Vec<Option<VatCodeId>> {
+    lines
+        .iter()
+        .filter(|l| {
+            !(l.account.is_none() && l.amount.trim().is_empty() && l.description.trim().is_empty())
+        })
+        .map(|l| line_vat_code(c, l.vat_code, l.vat_set))
+        .collect()
+}
+
+/// The VAT on a bill or check's lines, for a VAT company.
+fn purchase_vat(
+    c: &Company,
+    f: &LinesForm,
+    date: Date,
+    lines: &[AccountLine],
+) -> Result<Option<VatDetail>, String> {
+    if !c.uses_vat() {
+        return Ok(None);
+    }
+    let pairs: Vec<(Money, Option<VatCodeId>)> = lines
+        .iter()
+        .map(|l| l.amount)
+        .zip(account_line_codes(c, &f.lines))
+        .collect();
+    c.vat_detail(date, inclusive(c, f.vat_inclusive), &pairs)
+        .map_err(|e| e.to_string())
+}
+
 
 // ----- shared pieces ----------------------------------------------------------
 
@@ -863,20 +1061,27 @@ fn sales_form(
             }
         }
     }
-    // Sales tax: once the company has any.
-    let taxes_on = !c.tax_groups.is_empty() || f.tax_group.is_some();
+    // VAT, or sales tax once the company has any.
+    let vat_on = c.uses_vat();
+    let taxes_on = !vat_on && (!c.tax_groups.is_empty() || f.tax_group.is_some());
     if taxes_on {
         tax_choice(ui, c, f);
     }
+    if vat_on {
+        inclusive_box(ui, c, &mut f.vat_inclusive);
+    }
     ui.add_space(8.0);
+    let mut vat_lines: Vec<(Money, Option<VatCodeId>)> = Vec::new();
 
     let mut remove = None;
     let mut total = Money::ZERO;
     let mut taxable = Money::ZERO;
     // Description takes the room the other columns leave.
-    let fixed = INVOICE_FIXED + if taxes_on { TAX_BOX_WIDTH } else { 0.0 };
+    let fixed = INVOICE_FIXED
+        + if taxes_on { TAX_BOX_WIDTH } else { 0.0 }
+        + if vat_on { VAT_COMBO_WIDTH } else { 0.0 };
     let description_width = flex_width(ui, fixed, 80.0, 420.0);
-    egui::Grid::new(("inv_lines", taxes_on, width_step(description_width)))
+    egui::Grid::new(("inv_lines", taxes_on, vat_on, width_step(description_width)))
         .spacing([8.0, 4.0])
         .show(ui, |ui| {
             for h in ["Item", "Description", "Qty", "Rate", "Income account"] {
@@ -884,6 +1089,9 @@ fn sales_form(
             }
             if taxes_on {
                 widgets::column_header(ui, "Tax");
+            }
+            if vat_on {
+                widgets::column_header(ui, c.vat_label());
             }
             widgets::column_header(ui, "Amount");
             widgets::column_header(ui, "");
@@ -926,6 +1134,19 @@ fn sales_form(
                         }
                     }
                 }
+                if vat_on {
+                    if line.is_blank() {
+                        ui.label("");
+                    } else {
+                        vat_code_combo(
+                            ui,
+                            ("inv_vat", i),
+                            c,
+                            &mut line.vat_code,
+                            &mut line.vat_set,
+                        );
+                    }
+                }
                 let qty = if line.qty.trim().is_empty() {
                     Ok(Qty::ONE)
                 } else {
@@ -936,6 +1157,10 @@ fn sales_form(
                     (Ok(q), Ok(r)) => {
                         let amount = r.times(q).unwrap_or(Money::ZERO);
                         total = total.saturating_add(amount);
+                        if vat_on && !line.is_blank() {
+                            let code = line_vat_code(c, line.vat_code, line.vat_set);
+                            vat_lines.push((amount, code));
+                        }
                         if !line.no_tax {
                             taxable = taxable.saturating_add(amount);
                         }
@@ -966,7 +1191,17 @@ fn sales_form(
         widgets::hint_label(ui, "Memo");
         field(ui, &mut f.memo, 360.0, "");
     });
-    let grand_total = invoice_totals(ui, c, f, total, taxable);
+    let grand_total = if vat_on {
+        let label = if kind == FormKind::CreditMemo {
+            "Total credit"
+        } else {
+            "Total"
+        };
+        let inclusive = inclusive(c, f.vat_inclusive);
+        vat_totals(ui, c, &f.date, inclusive, &vat_lines, label)
+    } else {
+        invoice_totals(ui, c, f, total, taxable)
+    };
     if kind == FormKind::CreditMemo {
         credit_applications(ui, c, f, grand_total);
     }
@@ -1183,7 +1418,9 @@ fn build_sale(c: &Company, f: &InvoiceForm, kind: FormKind) -> Result<Command, S
         .first_account_of(AccountType::AccountsReceivable)
         .ok_or("Add an Accounts Receivable account first")?;
     let mut lines = Vec::new();
+    let mut codes = Vec::new();
     for (i, l) in f.lines.iter().enumerate().filter(|(_, l)| !l.is_blank()) {
+        codes.push(line_vat_code(c, l.vat_code, l.vat_set));
         let n = i + 1;
         let account = l
             .account
@@ -1203,8 +1440,19 @@ fn build_sale(c: &Company, f: &InvoiceForm, kind: FormKind) -> Result<Command, S
             account,
         });
     }
-    // The tax at the rates in force on the invoice's date, stored on it.
-    let tax = match f.tax_group {
+    // VAT, or the sales tax, at the rates in force on the date, stored on it.
+    let vat = if c.uses_vat() {
+        let pairs = lines
+            .iter()
+            .zip(&codes)
+            .map(|(l, code)| Ok((l.amount().ok_or("A line's amount is too large")?, *code)))
+            .collect::<Result<Vec<_>, String>>()?;
+        c.vat_detail(date, inclusive(c, f.vat_inclusive), &pairs)
+            .map_err(|e| e.to_string())?
+    } else {
+        None
+    };
+    let tax = match f.tax_group.filter(|_| vat.is_none()) {
         Some(group) => {
             let taxable = lines
                 .iter()
@@ -1229,6 +1477,7 @@ fn build_sale(c: &Company, f: &InvoiceForm, kind: FormKind) -> Result<Command, S
     };
     let body = match (kind, customer) {
         (FormKind::SalesReceipt, customer) => TxnBody::SalesReceipt(SalesReceipt {
+            vat,
             customer,
             deposit_to: f
                 .deposit_to
@@ -1238,6 +1487,7 @@ fn build_sale(c: &Company, f: &InvoiceForm, kind: FormKind) -> Result<Command, S
             tax,
         }),
         (FormKind::CreditMemo, Some(customer)) => TxnBody::CreditMemo(CreditMemo {
+            vat,
             customer,
             ar_account,
             lines,
@@ -1245,6 +1495,7 @@ fn build_sale(c: &Company, f: &InvoiceForm, kind: FormKind) -> Result<Command, S
             applied: applications(&f.amounts)?,
         }),
         (_, Some(customer)) => TxnBody::Invoice(Invoice {
+            vat,
             customer,
             due_date,
             ar_account,
@@ -1645,25 +1896,53 @@ fn build_pay_bills(c: &Company, f: &PaymentForm, amount: Money) -> Result<Comman
 
 // ----- bill / check / deposit -----------------------------------------------------
 
-fn account_lines(ui: &mut Ui, salt: &str, c: &Company, lines: &mut Vec<AccountLineInput>) -> Money {
+/// Account lines: account, description, (VAT code, when `vat`) and amount.
+/// Returns each kept line's amount and VAT code.
+fn account_lines(
+    ui: &mut Ui,
+    salt: &str,
+    c: &Company,
+    lines: &mut Vec<AccountLineInput>,
+    vat: bool,
+) -> Vec<(Money, Option<VatCodeId>)> {
     let mut remove = None;
-    let mut total = Money::ZERO;
-    let description_width = flex_width(ui, ACCOUNT_LINES_FIXED, 160.0, 480.0);
-    egui::Grid::new((salt, width_step(description_width)))
+    let mut kept = Vec::new();
+    let fixed = ACCOUNT_LINES_FIXED + if vat { VAT_COMBO_WIDTH } else { 0.0 };
+    let description_width = flex_width(ui, fixed, 160.0, 480.0);
+    egui::Grid::new((salt, vat, width_step(description_width)))
         .spacing([8.0, 4.0])
         .show(ui, |ui| {
-            for h in ["Account", "Description", "Amount", ""] {
-                widgets::column_header(ui, h);
+            widgets::column_header(ui, "Account");
+            widgets::column_header(ui, "Description");
+            if vat {
+                widgets::column_header(ui, c.vat_label());
             }
+            widgets::column_header(ui, "Amount");
+            widgets::column_header(ui, "");
             ui.end_row();
             for (i, line) in lines.iter_mut().enumerate() {
                 widgets::account_combo(ui, (salt, "acct", i), c, &mut line.account, |k| {
                     !k.needs_party()
                 });
                 field(ui, &mut line.description, description_width, "");
+                if vat {
+                    if line.is_blank() {
+                        ui.label("");
+                    } else {
+                        vat_code_combo(
+                            ui,
+                            (salt, "vat", i),
+                            c,
+                            &mut line.vat_code,
+                            &mut line.vat_set,
+                        );
+                    }
+                }
                 field(ui, &mut line.amount, 90.0, "0.00");
                 if let Ok(m) = Money::parse(&line.amount) {
-                    total = total.saturating_add(m);
+                    if !line.is_blank() {
+                        kept.push((m, line_vat_code(c, line.vat_code, line.vat_set)));
+                    }
                 }
                 if widgets::remove_button(ui) {
                     remove = Some(i);
@@ -1677,7 +1956,7 @@ fn account_lines(ui: &mut Ui, salt: &str, c: &Company, lines: &mut Vec<AccountLi
         }
     }
     tidy_lines(lines, 1, AccountLineInput::is_blank);
-    total
+    kept
 }
 
 fn build_lines(lines: &[AccountLineInput]) -> Result<Vec<AccountLine>, String> {
@@ -1727,12 +2006,21 @@ pub(crate) fn bill(ui: &mut Ui, c: &Company, f: &mut LinesForm, out: &mut Vec<Ac
     });
     class_choice(ui, c, &mut f.class);
     ui.add_space(8.0);
-    let total = account_lines(ui, "bill_lines", c, &mut f.lines);
+    let vat_on = c.uses_vat();
+    if vat_on {
+        inclusive_box(ui, c, &mut f.vat_inclusive);
+    }
+    let kept = account_lines(ui, "bill_lines", c, &mut f.lines, vat_on);
     ui.horizontal_wrapped(|ui| {
         widgets::hint_label(ui, "Memo");
         field(ui, &mut f.memo, 360.0, "");
     });
-    total_row(ui, "Amount due", total);
+    if vat_on {
+        let inclusive = inclusive(c, f.vat_inclusive);
+        vat_totals(ui, c, &f.date, inclusive, &kept, "Amount due");
+    } else {
+        total_row(ui, "Amount due", lines_sum(&kept));
+    }
     let (save, clear, memo) = footer_recurring(ui, f.editing);
     if save {
         finish(out, FormKind::Bill, f.editing, build_bill(c, f));
@@ -1758,16 +2046,19 @@ fn build_bill(c: &Company, f: &LinesForm) -> Result<Command, String> {
     let ap_account = c
         .first_account_of(AccountType::AccountsPayable)
         .ok_or("Add an Accounts Payable account first")?;
+    let lines = build_lines(&f.lines)?;
+    let vat = purchase_vat(c, f, date, &lines)?;
     Ok(Command::TxnPost {
         class: f.class,
         date,
         number: f.number.clone(),
         memo: f.memo.clone(),
         body: TxnBody::Bill(Bill {
+            vat,
             vendor,
             due_date,
             ap_account,
-            lines: build_lines(&f.lines)?,
+            lines,
         }),
     })
 }
@@ -1798,12 +2089,21 @@ pub(crate) fn check(ui: &mut Ui, c: &Company, f: &mut LinesForm, out: &mut Vec<A
     });
     class_choice(ui, c, &mut f.class);
     ui.add_space(8.0);
-    let total = account_lines(ui, "chk_lines", c, &mut f.lines);
+    let vat_on = c.uses_vat();
+    if vat_on {
+        inclusive_box(ui, c, &mut f.vat_inclusive);
+    }
+    let kept = account_lines(ui, "chk_lines", c, &mut f.lines, vat_on);
     ui.horizontal_wrapped(|ui| {
         widgets::hint_label(ui, "Memo");
         field(ui, &mut f.memo, 360.0, "");
     });
-    total_row(ui, "Amount", total);
+    if vat_on {
+        let inclusive = inclusive(c, f.vat_inclusive);
+        vat_totals(ui, c, &f.date, inclusive, &kept, "Amount");
+    } else {
+        total_row(ui, "Amount", lines_sum(&kept));
+    }
     let (save, clear, memo) = footer_recurring(ui, f.editing);
     if save {
         finish(out, FormKind::Check, f.editing, build_check(c, f));
@@ -1830,15 +2130,19 @@ fn build_check(c: &Company, f: &LinesForm) -> Result<Command, String> {
     } else {
         f.number.clone()
     };
+    let date = parse_date("Date", &f.date)?;
+    let lines = build_lines(&f.lines)?;
+    let vat = purchase_vat(c, f, date, &lines)?;
     Ok(Command::TxnPost {
         class: f.class,
-        date: parse_date("Date", &f.date)?,
+        date,
         number,
         memo: f.memo.clone(),
         body: TxnBody::Check(Check {
+            vat,
             payee: f.payee,
             pay_from,
-            lines: build_lines(&f.lines)?,
+            lines,
         }),
     })
 }
@@ -1873,13 +2177,14 @@ pub(crate) fn deposit(ui: &mut Ui, c: &Company, f: &mut LinesForm, out: &mut Vec
                         account: Some(uf.id),
                         description: "Payments received".into(),
                         amount: waiting.to_plain_string(),
+                        ..AccountLineInput::default()
                     });
                 }
             });
         }
     }
     ui.add_space(8.0);
-    let total = account_lines(ui, "dep_lines", c, &mut f.lines);
+    let total = lines_sum(&account_lines(ui, "dep_lines", c, &mut f.lines, false));
     ui.horizontal_wrapped(|ui| {
         widgets::hint_label(ui, "Memo");
         field(ui, &mut f.memo, 360.0, "");
@@ -2031,7 +2336,7 @@ fn build_journal(f: &JournalForm) -> Result<Command, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Draws every form at `width`; returns what they asked for.
@@ -2136,6 +2441,126 @@ mod tests {
             Some(Action::Error(e)) => Err(e),
             _ => Err("nothing was built".into()),
         }
+    }
+
+    /// A South African company with an invoice (amounts including VAT, one
+    /// zero-rated line) and a check (VAT added, one line outside VAT).
+    pub(crate) fn vat_books() -> Company {
+        use ledgercraft_ledger::{Contact, NewVatCode, TaxRate, VatKind, VatReturnForm, VatSetup};
+        let d = |s: &str| Date::parse(s).unwrap();
+        let mut c = Company::with_default_accounts("German Engineering");
+        c.enable_vat(&VatSetup {
+            label: "VAT".into(),
+            number: "4123456789".into(),
+            inclusive: true,
+            period_months: 2,
+            period_end_month: 2,
+            return_form: VatReturnForm::Vat201,
+            from: d("2018-04-01"),
+            currency: Some("ZAR".into()),
+            codes: vec![
+                NewVatCode {
+                    name: "Standard 15%".into(),
+                    kind: VatKind::Standard,
+                    rate: TaxRate::parse("15").unwrap(),
+                },
+                NewVatCode {
+                    name: "Zero-rated".into(),
+                    kind: VatKind::ZeroRated,
+                    rate: TaxRate::ZERO,
+                },
+            ],
+        })
+        .unwrap();
+        let id = |c: &Company, n: &str| c.account_by_name(n).unwrap().id;
+        let (standard, zero) = (c.vat_codes[0].id, c.vat_codes[1].id);
+        let customer = c
+            .add_customer(Contact {
+                name: "Durban Solar".into(),
+                ..Contact::default()
+            })
+            .unwrap();
+        let line = |rate: i64| SalesLine {
+            item: None,
+            description: "Install".into(),
+            qty: Qty::ONE,
+            rate: Money::from_dollars(rate),
+            account: id(&c, "Service Income"),
+            taxable: true,
+        };
+        let vat = c
+            .vat_detail(
+                d("2026-11-10"),
+                true,
+                &[
+                    (Money::from_dollars(1_150), Some(standard)),
+                    (Money::from_dollars(300), Some(zero)),
+                ],
+            )
+            .unwrap();
+        let invoice = TxnBody::Invoice(Invoice {
+            customer,
+            due_date: d("2026-11-10"),
+            ar_account: id(&c, "Accounts Receivable"),
+            lines: vec![line(1_150), line(300)],
+            tax: None,
+            ship_to: None,
+            vat,
+        });
+        c.post(d("2026-11-10"), "1001", "", invoice).unwrap();
+        let vat = c
+            .vat_detail(
+                d("2026-11-11"),
+                false,
+                &[(Money::from_dollars(200), Some(standard)), (Money::from_dollars(50), None)],
+            )
+            .unwrap();
+        let check = TxnBody::Check(Check {
+            payee: None,
+            pay_from: id(&c, "Checking"),
+            lines: vec![
+                AccountLine {
+                    account: id(&c, "Office Supplies"),
+                    description: String::new(),
+                    amount: Money::from_dollars(200),
+                },
+                AccountLine {
+                    account: id(&c, "Bank Service Charges"),
+                    description: String::new(),
+                    amount: Money::from_dollars(50),
+                },
+            ],
+            vat,
+        });
+        c.post(d("2026-11-11"), "", "", check).unwrap();
+        c
+    }
+
+    #[test]
+    fn vat_documents_round_trip_and_their_forms_draw() {
+        let c = vat_books();
+        for t in &c.transactions {
+            let mut forms = Forms::default();
+            let kind = forms.load(t).unwrap();
+            let built = rebuild(&c, &forms, kind).unwrap();
+            assert_eq!(built.id(), "txn.update");
+            let Command::TxnUpdate { body, .. } = built else {
+                continue;
+            };
+            assert_eq!(body, t.body, "{}", t.id);
+            assert!(body.vat().is_some());
+        }
+        // The VAT forms draw (with their VAT columns) and ask for nothing.
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let mut forms = Forms::default();
+        let mut out = Vec::new();
+        crate::theme::test_frame(&ctx, |ui| {
+            invoice(ui, &c, &mut forms.invoice, &mut out);
+            bill(ui, &c, &mut forms.bill, &mut out);
+            check(ui, &c, &mut forms.check, &mut out);
+        });
+        assert!(out.is_empty());
     }
 
     // Every kind of transaction in the sample company loads into its form and

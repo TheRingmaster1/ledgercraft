@@ -26,6 +26,7 @@ mod start;
 mod statement;
 mod theme;
 mod tutorial;
+mod vat;
 mod widgets;
 
 pub use app::LedgerApp;
@@ -106,6 +107,9 @@ pub(crate) enum Reset {
     EditedClass,
     EditedRecurring,
     OpeningBalances,
+    NewVatCode,
+    VatCode,
+    VatSettings,
 }
 
 // `Run` carries a whole `Command` (contacts are large); a handful per frame is fine.
@@ -135,6 +139,8 @@ pub(crate) enum Action {
     ClearStatus,
     /// Open a recorded transaction in its form, to change it.
     Open(TxnId),
+    /// Open the VAT return for a period.
+    VatReturn(ledgercraft_core::Date, ledgercraft_core::Date),
     /// Make Recurring… on a form: what it would record (a `txn.post`).
     MakeRecurring(FormKind, Box<Command>),
     /// Open a recurring transaction's next occurrence in its form, to check

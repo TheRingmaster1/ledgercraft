@@ -182,6 +182,7 @@ impl Company {
             let ar = ar.ok_or(LedgerError::Required("An Accounts Receivable account"))?;
             let due = date.add_days(i64::from(c.contact.terms_days));
             let body = TxnBody::Invoice(Invoice {
+                vat: None,
                 customer: *customer,
                 due_date: due,
                 ar_account: ar,
@@ -207,6 +208,7 @@ impl Company {
             let ap = ap.ok_or(LedgerError::Required("An Accounts Payable account"))?;
             let due = date.add_days(i64::from(v.contact.terms_days));
             let body = TxnBody::Bill(Bill {
+                vat: None,
                 vendor: *vendor,
                 due_date: due,
                 ap_account: ap,

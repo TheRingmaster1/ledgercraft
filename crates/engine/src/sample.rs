@@ -131,6 +131,7 @@ fn invoice(
         number,
         memo,
         TxnBody::Invoice(Invoice {
+            vat: None,
             customer,
             due_date: date.add_days(terms),
             ar_account,
@@ -189,6 +190,7 @@ fn sales_receipt(
         number,
         "",
         TxnBody::SalesReceipt(SalesReceipt {
+            vat: None,
             customer,
             deposit_to,
             method: method.into(),
@@ -213,6 +215,7 @@ fn credit_memo(
     let (lines, tax) = sale_lines(c, date, group, lines)?;
     let ar_account = acct(c, "Accounts Receivable")?;
     let mut body = CreditMemo {
+        vat: None,
         customer,
         ar_account,
         lines,
@@ -315,6 +318,7 @@ fn bill(
         number,
         "",
         TxnBody::Bill(Bill {
+            vat: None,
             vendor,
             due_date: date.add_days(terms),
             ap_account,
@@ -361,6 +365,7 @@ fn check(
         number,
         memo,
         TxnBody::Check(Check {
+            vat: None,
             payee,
             pay_from,
             lines,
@@ -553,6 +558,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         "1001",
         "January rent",
         TxnBody::Check(Check {
+            vat: None,
             payee: Some(Party::Vendor(landlord)),
             pay_from: checking,
             lines: vec![exp(rent, "Shop rent", dollars(1_800))],
@@ -564,6 +570,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         "CL-5521",
         "",
         TxnBody::Bill(Bill {
+            vat: None,
             vendor: lumber,
             due_date: d(2026, 2, 5)?,
             ap_account: ap,
@@ -576,6 +583,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         "1001",
         "",
         TxnBody::Invoice(Invoice {
+            vat: None,
             customer: maple,
             due_date: d(2026, 2, 11)?,
             ar_account: ar,
@@ -593,6 +601,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         "1002",
         "",
         TxnBody::Invoice(Invoice {
+            vat: None,
             customer: harbor,
             due_date: d(2026, 2, 4)?,
             ar_account: ar,
@@ -613,6 +622,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         "",
         "",
         TxnBody::Check(Check {
+            vat: None,
             payee: None,
             pay_from: card,
             lines: vec![
@@ -652,6 +662,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         "1002",
         "February rent",
         TxnBody::Check(Check {
+            vat: None,
             payee: Some(Party::Vendor(landlord)),
             pay_from: checking,
             lines: vec![exp(rent, "Shop rent", dollars(1_800))],
@@ -710,6 +721,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         "VPL-0214",
         "",
         TxnBody::Bill(Bill {
+            vat: None,
             vendor: power,
             due_date: d(2026, 3, 6)?,
             ap_account: ap,
@@ -726,6 +738,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         "1003",
         "",
         TxnBody::Invoice(Invoice {
+            vat: None,
             customer: lin,
             due_date: d(2026, 2, 20)?,
             ar_account: ar,
@@ -743,6 +756,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         "",
         "",
         TxnBody::Check(Check {
+            vat: None,
             payee: None,
             pay_from: card,
             lines: vec![exp(advertising, "Craft fair booth", dollars(450))],
@@ -754,6 +768,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         "1004",
         "March rent",
         TxnBody::Check(Check {
+            vat: None,
             payee: Some(Party::Vendor(landlord)),
             pay_from: checking,
             lines: vec![exp(rent, "Shop rent", dollars(1_800))],
@@ -765,6 +780,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         "1004",
         "",
         TxnBody::Invoice(Invoice {
+            vat: None,
             customer: harbor,
             due_date: d(2026, 3, 24)?,
             ar_account: ar,

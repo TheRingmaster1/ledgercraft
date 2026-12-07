@@ -28,6 +28,7 @@ fn books() -> Company {
         .unwrap();
     // Last year: 1,000 of income.
     let inv = TxnBody::Invoice(Invoice {
+        vat: None,
         customer: cust,
         due_date: d("2025-07-01"),
         ar_account: id(&c, "Accounts Receivable"),
@@ -45,6 +46,7 @@ fn books() -> Company {
     c.post(d("2025-06-01"), "1", "", inv).unwrap();
     // This year: 300 rent by check, 200 bill unpaid.
     let check = TxnBody::Check(Check {
+        vat: None,
         payee: None,
         pay_from: id(&c, "Checking"),
         lines: vec![AccountLine {
@@ -55,6 +57,7 @@ fn books() -> Company {
     });
     c.post(d("2026-02-01"), "101", "", check).unwrap();
     let bill = TxnBody::Bill(Bill {
+        vat: None,
         vendor: vend,
         due_date: d("2026-03-01"),
         ap_account: id(&c, "Accounts Payable"),
@@ -159,6 +162,7 @@ fn sub_accounts_are_totalled_under_their_parent() {
         .unwrap();
     c.set_account_parent(storage, Some(rent)).unwrap();
     let check = TxnBody::Check(Check {
+        vat: None,
         payee: None,
         pay_from: c.account_by_name("Checking").unwrap().id,
         lines: vec![AccountLine {
