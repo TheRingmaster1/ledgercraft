@@ -39,6 +39,9 @@ pub struct ItemSpec {
     /// tax count as taxable.
     #[serde(default = "crate::txn::taxable_by_default")]
     pub taxable: bool,
+    /// The default VAT code for new sales lines using this item.
+    #[serde(default, skip_serializing_if = "crate::VatDefault::is_company")]
+    pub vat_default: crate::VatDefault,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

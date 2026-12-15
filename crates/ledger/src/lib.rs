@@ -54,8 +54,8 @@ pub use txn::{
     PayBill, Posting, ReceivePayment, Refund, Sale, SalesLine, SalesReceipt, Transaction, TxnBody,
 };
 pub use vat::{
-    is_us_country, vat_on, NewVatCode, VatActivity, VatCode, VatDetail, VatKind, VatLine,
-    VatRelevance, VatReturnForm, VatSettings, VatSetup, VatSide,
+    is_us_country, vat_on, NewVatCode, VatActivity, VatCode, VatDefault, VatDetail, VatKind,
+    VatLine, VatRelevance, VatReturnForm, VatSettings, VatSetup, VatSide,
 };
 
 pub use ledgercraft_core::{Date, Money, Qty};

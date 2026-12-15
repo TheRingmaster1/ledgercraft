@@ -323,6 +323,7 @@ fn add_party(company: &mut Company, r: &Record, customer: bool, summary: &mut Im
                 "GST NUMBER",
             ])
             .to_string(),
+        vat_default: ledgercraft_ledger::VatDefault::Company,
     };
     let result = if customer {
         company.add_customer(contact).map(|_| ())
@@ -384,6 +385,7 @@ fn add_item(company: &mut Company, r: &Record, summary: &mut ImportSummary) {
         rate,
         income_account,
         taxable: true,
+        vat_default: ledgercraft_ledger::VatDefault::Company,
     };
     match company.add_item(spec) {
         Ok(_) => summary.items += 1,

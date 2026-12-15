@@ -669,6 +669,7 @@ mod tests {
                 rate: Money::from_dollars(2400),
                 income_account: sales,
                 taxable: true,
+                vat_default: ledgercraft_ledger::VatDefault::Company,
             })
             .unwrap();
         let date = Date::parse("2026-01-15").unwrap();

@@ -67,6 +67,9 @@ pub struct Contact {
     /// Their VAT (or GST) registration number, printed on tax invoices.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub vat_number: String,
+    /// The default VAT code for new document lines with this customer or vendor.
+    #[serde(default, skip_serializing_if = "crate::VatDefault::is_company")]
+    pub vat_default: crate::VatDefault,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

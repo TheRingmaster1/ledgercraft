@@ -19,8 +19,8 @@ use ledgercraft_core::{Date, Money};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AccountId, AccountType, Class, Company, DatedRate, LedgerError, LedgerResult, TaxRate, TxnBody,
-    VatCodeId,
+    AccountId, AccountType, Class, Company, CustomerId, DatedRate, ItemId, LedgerError,
+    LedgerResult, Party, TaxRate, TxnBody, VatCodeId, VendorId,
 };
 
 /// What a VAT code is, which decides where it goes on a VAT return.
@@ -94,6 +94,25 @@ impl VatCode {
             .filter(|r| r.from <= date)
             .max_by_key(|r| r.from)
             .map_or(TaxRate::ZERO, |r| r.rate)
+    }
+}
+
+/// The default VAT code on a customer, vendor or item.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VatDefault {
+    /// Follow the company's default VAT code.
+    #[default]
+    Company,
+    /// Use this specific VAT code.
+    Code(VatCodeId),
+    /// Outside VAT ("No VAT"): e.g. an unregistered supplier or disbursement.
+    NoVat,
+}
+
+impl VatDefault {
+    pub fn is_company(&self) -> bool {
+        matches!(self, Self::Company)
     }
 }
 
@@ -319,6 +338,129 @@ impl Company {
             .map(|c| c.id)
     }
 
+    fn resolve_vat_default(&self, default: VatDefault) -> Option<Option<VatCodeId>> {
+        match default {
+            VatDefault::Company => None,
+            VatDefault::NoVat => Some(None),
+            VatDefault::Code(id) => self.vat_code(id).map(|_| Some(id)),
+        }
+    }
+
+    /// The default VAT code for a new sales line: the customer's default (when
+    /// set), else the item's default (when set), else the company's default.
+    /// `None` means "No VAT" (or VAT is off).
+    pub fn sale_vat_code(
+        &self,
+        customer: Option<CustomerId>,
+        item: Option<ItemId>,
+    ) -> Option<VatCodeId> {
+        if !self.uses_vat() {
+            return None;
+        }
+        if let Some(d) = customer
+            .and_then(|id| self.customer(id))
+            .and_then(|c| self.resolve_vat_default(c.contact.vat_default))
+        {
+            return d;
+        }
+        if let Some(d) = item
+            .and_then(|id| self.item(id))
+            .and_then(|i| self.resolve_vat_default(i.spec.vat_default))
+        {
+            return d;
+        }
+        self.default_vat_code()
+    }
+
+    /// The default VAT code for a new purchase line (bill or check): the
+    /// payee's default (when set), else the company's default.
+    pub fn purchase_vat_code(&self, payee: Option<Party>) -> Option<VatCodeId> {
+        if !self.uses_vat() {
+            return None;
+        }
+        let default = match payee {
+            Some(Party::Vendor(id)) => self.vendor(id).map(|v| v.contact.vat_default),
+            Some(Party::Customer(id)) => self.customer(id).map(|c| c.contact.vat_default),
+            None => None,
+        };
+        if let Some(d) = default.and_then(|d| self.resolve_vat_default(d)) {
+            return d;
+        }
+        self.default_vat_code()
+    }
+
+    pub(crate) fn check_vat_default(&self, default: VatDefault) -> LedgerResult<()> {
+        match default {
+            VatDefault::Company => Ok(()),
+            VatDefault::NoVat => {
+                if !self.uses_vat() {
+                    return Err(LedgerError::Invalid(
+                        "This company does not charge VAT".into(),
+                    ));
+                }
+                Ok(())
+            }
+            VatDefault::Code(id) => {
+                if !self.uses_vat() {
+                    return Err(LedgerError::Invalid(
+                        "This company does not charge VAT".into(),
+                    ));
+                }
+                self.vat_code(id)
+                    .ok_or_else(|| LedgerError::NotFound(format!("VAT code {id}")))?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Sets the default VAT code for new sales lines to this customer.
+    pub fn set_customer_vat_default(
+        &mut self,
+        id: CustomerId,
+        vat_default: VatDefault,
+    ) -> LedgerResult<()> {
+        self.check_vat_default(vat_default)?;
+        let c = self
+            .customers
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or_else(|| LedgerError::NotFound(format!("Customer {id}")))?;
+        c.contact.vat_default = vat_default;
+        Ok(())
+    }
+
+    /// Sets the default VAT code for new purchase lines from this vendor.
+    pub fn set_vendor_vat_default(
+        &mut self,
+        id: VendorId,
+        vat_default: VatDefault,
+    ) -> LedgerResult<()> {
+        self.check_vat_default(vat_default)?;
+        let v = self
+            .vendors
+            .iter_mut()
+            .find(|v| v.id == id)
+            .ok_or_else(|| LedgerError::NotFound(format!("Vendor {id}")))?;
+        v.contact.vat_default = vat_default;
+        Ok(())
+    }
+
+    /// Sets the default VAT code for new sales lines using this item.
+    pub fn set_item_vat_default(
+        &mut self,
+        id: ItemId,
+        vat_default: VatDefault,
+    ) -> LedgerResult<()> {
+        self.check_vat_default(vat_default)?;
+        let i = self
+            .items
+            .iter_mut()
+            .find(|i| i.id == id)
+            .ok_or_else(|| LedgerError::NotFound(format!("Item {id}")))?;
+        i.spec.vat_default = vat_default;
+        Ok(())
+    }
+
     /// Switches the company to VAT: creates the control account and codes.
     /// Refused once any transaction has charged sales tax.
     pub fn enable_vat(&mut self, setup: &VatSetup) -> LedgerResult<()> {
@@ -407,6 +549,15 @@ impl Company {
         }
         self.vat = None;
         self.vat_codes.clear();
+        for c in &mut self.customers {
+            c.contact.vat_default = VatDefault::Company;
+        }
+        for v in &mut self.vendors {
+            v.contact.vat_default = VatDefault::Company;
+        }
+        for i in &mut self.items {
+            i.spec.vat_default = VatDefault::Company;
+        }
         Ok(())
     }
 
@@ -1006,5 +1157,98 @@ mod tests {
         assert!(c.add_vat_rate(zero, d("2027-04-01"), rate("1")).is_err());
         // Switching off is refused once something has VAT; fine before.
         assert!(c.clone().disable_vat().is_ok());
+    }
+
+    #[test]
+    fn default_vat_codes_per_item_customer_and_vendor() {
+        let mut c = sa_company();
+        let standard = c.vat_codes[0].id;
+        let zero = c.vat_codes[1].id;
+        let exempt = c.vat_codes[2].id;
+        let income = c.account_by_name("Service Income").unwrap().id;
+
+        let domestic = c
+            .add_customer(Contact {
+                name: "Local Co".into(),
+                ..Contact::default()
+            })
+            .unwrap();
+        let export = c
+            .add_customer(Contact {
+                name: "Abroad Co".into(),
+                vat_default: VatDefault::Code(zero),
+                ..Contact::default()
+            })
+            .unwrap();
+        let unregistered_vendor = c
+            .add_vendor(Contact {
+                name: "Small Contractor".into(),
+                vat_default: VatDefault::NoVat,
+                ..Contact::default()
+            })
+            .unwrap();
+        let normal_item = c
+            .add_item(crate::ItemSpec {
+                name: "Consulting".into(),
+                description: String::new(),
+                kind: crate::ItemKind::Service,
+                rate: Money::from_dollars(100),
+                income_account: income,
+                taxable: true,
+                vat_default: VatDefault::Company,
+            })
+            .unwrap();
+        let exempt_item = c
+            .add_item(crate::ItemSpec {
+                name: "Residential Rent".into(),
+                description: String::new(),
+                kind: crate::ItemKind::Service,
+                rate: Money::from_dollars(100),
+                income_account: income,
+                taxable: false,
+                vat_default: VatDefault::Code(exempt),
+            })
+            .unwrap();
+
+        // Domestic customer: falls back to item default, then company default.
+        assert_eq!(
+            c.sale_vat_code(Some(domestic), Some(normal_item)),
+            Some(standard)
+        );
+        assert_eq!(
+            c.sale_vat_code(Some(domestic), Some(exempt_item)),
+            Some(exempt)
+        );
+        // Customer override wins over item default.
+        assert_eq!(c.sale_vat_code(Some(export), Some(normal_item)), Some(zero));
+        assert_eq!(c.sale_vat_code(Some(export), Some(exempt_item)), Some(zero));
+        // Purchase default follows vendor (including explicit NoVat).
+        assert_eq!(
+            c.purchase_vat_code(Some(Party::Vendor(unregistered_vendor))),
+            None
+        );
+        assert_eq!(c.purchase_vat_code(None), Some(standard));
+
+        // Unknown VAT code is refused.
+        assert!(c
+            .set_item_vat_default(normal_item, VatDefault::Code(VatCodeId(9999)))
+            .is_err());
+
+        // Switching VAT off clears all defaults.
+        c.set_customer_vat_default(domestic, VatDefault::NoVat)
+            .unwrap();
+        c.disable_vat().unwrap();
+        assert_eq!(
+            c.customer(domestic).unwrap().contact.vat_default,
+            VatDefault::Company
+        );
+        assert_eq!(
+            c.vendor(unregistered_vendor).unwrap().contact.vat_default,
+            VatDefault::Company
+        );
+        assert_eq!(
+            c.item(exempt_item).unwrap().spec.vat_default,
+            VatDefault::Company
+        );
     }
 }

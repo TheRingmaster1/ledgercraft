@@ -370,6 +370,7 @@ impl Company {
 
     pub fn add_customer(&mut self, contact: Contact) -> LedgerResult<CustomerId> {
         Self::check_contact(&contact)?;
+        self.check_vat_default(contact.vat_default)?;
         let name = contact.name.trim();
         if self
             .customers
@@ -390,6 +391,7 @@ impl Company {
 
     pub fn update_customer(&mut self, id: CustomerId, contact: Contact) -> LedgerResult<()> {
         Self::check_contact(&contact)?;
+        self.check_vat_default(contact.vat_default)?;
         let name = contact.name.trim().to_string();
         if self
             .customers
@@ -409,6 +411,7 @@ impl Company {
 
     pub fn add_vendor(&mut self, contact: Contact) -> LedgerResult<VendorId> {
         Self::check_contact(&contact)?;
+        self.check_vat_default(contact.vat_default)?;
         let name = contact.name.trim();
         if self
             .vendors
@@ -428,6 +431,7 @@ impl Company {
 
     pub fn update_vendor(&mut self, id: VendorId, contact: Contact) -> LedgerResult<()> {
         Self::check_contact(&contact)?;
+        self.check_vat_default(contact.vat_default)?;
         let name = contact.name.trim().to_string();
         if self
             .vendors
@@ -464,6 +468,7 @@ impl Company {
                 expected: "an income or other non-AR/AP account",
             });
         }
+        self.check_vat_default(spec.vat_default)?;
         let id = ItemId(self.alloc());
         self.items.push(Item {
             id,
@@ -493,6 +498,7 @@ impl Company {
                 expected: "an income or other non-AR/AP account",
             });
         }
+        self.check_vat_default(spec.vat_default)?;
         let item = self
             .items
             .iter_mut()
@@ -1244,6 +1250,7 @@ mod tests {
             rate: Money::from_dollars(50),
             income_account: sales,
             taxable: true,
+            vat_default: crate::VatDefault::Company,
         };
         let a = c.add_item(spec("Repair")).unwrap();
         c.add_item(spec("Install")).unwrap();

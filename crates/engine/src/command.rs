@@ -3,7 +3,7 @@ use ledgercraft_ledger::{
     AccountId, AccountType, Address, Company, Contact, CustomerId, CustomerTax, FeedEntry,
     ImportedTax, ItemId, ItemSpec, LedgerResult, OpeningBalances, RecurringId, RecurringSpec,
     TaxComponentId, TaxGroupId, TaxRate, TxnBody, TxnClassId, TxnId, TxnTemplate, VatCodeId,
-    VatKind, VatSettings, VatSetup, VendorId,
+    VatDefault, VatKind, VatSettings, VatSetup, VendorId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -171,6 +171,21 @@ pub enum Command {
     },
     #[serde(rename = "vat.setCodeActive")]
     VatSetCodeActive { id: VatCodeId, active: bool },
+    /// A customer's default VAT code for new sales lines.
+    #[serde(rename = "customer.setVatDefault")]
+    CustomerSetVatDefault {
+        id: CustomerId,
+        vat_default: VatDefault,
+    },
+    /// A vendor's default VAT code for new purchase lines.
+    #[serde(rename = "vendor.setVatDefault")]
+    VendorSetVatDefault {
+        id: VendorId,
+        vat_default: VatDefault,
+    },
+    /// An item's default VAT code for new sales lines.
+    #[serde(rename = "item.setVatDefault")]
+    ItemSetVatDefault { id: ItemId, vat_default: VatDefault },
     /// The company's own currency code, or "" to follow Preferences.
     #[serde(rename = "company.setCurrency")]
     CompanySetCurrency { currency: String },
@@ -334,6 +349,9 @@ pub const CATALOG: &[CommandInfo] = &[
     CommandInfo { id: "vat.renameCode", summary: "Rename a VAT code. {id, name}" },
     CommandInfo { id: "vat.addRate", summary: "Give a VAT code a new rate from a date; recorded documents keep theirs. {id, from, rate}" },
     CommandInfo { id: "vat.setCodeActive", summary: "Leave a VAT code off the forms, or list it again. {id, active}" },
+    CommandInfo { id: "customer.setVatDefault", summary: "A customer's default VAT code for new sales lines. {id, vat_default: company|no_vat|{code: id}}" },
+    CommandInfo { id: "vendor.setVatDefault", summary: "A vendor's default VAT code for new purchase lines. {id, vat_default: company|no_vat|{code: id}}" },
+    CommandInfo { id: "item.setVatDefault", summary: "An item's default VAT code for new sales lines. {id, vat_default: company|no_vat|{code: id}}" },
     CommandInfo { id: "company.setCurrency", summary: "Show this company's amounts in its own currency (a code such as ZAR), or \"\" to follow Preferences. {currency}" },
     CommandInfo { id: "import.lists", summary: "Add accounts, customers, vendors and items from IIF or CSV text; names already in the company are skipped. {files:[{list?: accounts|customers|vendors|items (none for IIF), text, name?}]}" },
     CommandInfo { id: "company.openingBalances", summary: "Enter opening balances: a journal entry for accounts, an opening invoice per customer and bill per vendor, offset to Opening Balance Equity. {date, balances:{accounts?:[[id, amount]], customers?:[[id, amount]], vendors?:[[id, amount]]}}" },
@@ -398,6 +416,9 @@ impl Command {
             Self::VatRenameCode { .. } => "vat.renameCode",
             Self::VatAddRate { .. } => "vat.addRate",
             Self::VatSetCodeActive { .. } => "vat.setCodeActive",
+            Self::CustomerSetVatDefault { .. } => "customer.setVatDefault",
+            Self::VendorSetVatDefault { .. } => "vendor.setVatDefault",
+            Self::ItemSetVatDefault { .. } => "item.setVatDefault",
             Self::CompanySetCurrency { .. } => "company.setCurrency",
             Self::ImportLists { .. } => "import.lists",
             Self::CompanyOpeningBalances { .. } => "company.openingBalances",
@@ -467,6 +488,9 @@ impl Command {
             Self::VatRenameCode { name, .. } => format!("Rename VAT Code {name}"),
             Self::VatAddRate { .. } => "VAT Rate Change".into(),
             Self::VatSetCodeActive { .. } => "VAT Code Status".into(),
+            Self::CustomerSetVatDefault { .. } => "Customer VAT Code".into(),
+            Self::VendorSetVatDefault { .. } => "Vendor VAT Code".into(),
+            Self::ItemSetVatDefault { .. } => "Item VAT Code".into(),
             Self::CompanySetCurrency { .. } => "Company Currency".into(),
             Self::ImportLists { .. } => "Import Lists".into(),
             Self::CompanyOpeningBalances { .. } => "Opening Balances".into(),
@@ -705,6 +729,18 @@ impl Command {
             }
             Self::VatSetCodeActive { id, active } => {
                 c.set_vat_code_active(id, active)?;
+                None
+            }
+            Self::CustomerSetVatDefault { id, vat_default } => {
+                c.set_customer_vat_default(id, vat_default)?;
+                None
+            }
+            Self::VendorSetVatDefault { id, vat_default } => {
+                c.set_vendor_vat_default(id, vat_default)?;
+                None
+            }
+            Self::ItemSetVatDefault { id, vat_default } => {
+                c.set_item_vat_default(id, vat_default)?;
                 None
             }
             Self::CompanySetCurrency { currency } => {

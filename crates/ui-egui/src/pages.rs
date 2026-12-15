@@ -6,7 +6,7 @@ use ledgercraft_core::{Date, Money};
 use ledgercraft_engine::Command;
 use ledgercraft_ledger::{
     AccountId, AccountType, Address, Company, Contact, Customer, CustomerId, CustomerTax, Item,
-    ItemId, ItemKind, ItemSpec, TxnClassId, TxnId, VendorId,
+    ItemId, ItemKind, ItemSpec, TxnClassId, TxnId, VatDefault, VendorId,
 };
 use ledgercraft_reports::{account_register, ReportKind};
 
@@ -186,6 +186,7 @@ pub(crate) struct ContactInput {
     pub country: String,
     pub terms: String,
     pub vat_number: String,
+    pub vat_default: VatDefault,
     pub notes: String,
     /// Ship to, when not to the address (customers only).
     pub ship_line1: String,
@@ -218,6 +219,7 @@ impl ContactInput {
             },
             notes: c.notes.clone(),
             vat_number: c.vat_number.clone(),
+            vat_default: c.vat_default,
             ship_line1: c.ship_to.line1.clone(),
             ship_line2: c.ship_to.line2.clone(),
             ship_city: c.ship_to.city.clone(),
@@ -252,6 +254,7 @@ impl ContactInput {
             terms_days,
             notes: self.notes.trim().to_string(),
             vat_number: self.vat_number.trim().to_string(),
+            vat_default: self.vat_default,
             ship_to: Address {
                 line1: self.ship_line1.trim().to_string(),
                 line2: self.ship_line2.trim().to_string(),
@@ -273,6 +276,7 @@ pub(crate) struct NewItem {
     pub account: Option<AccountId>,
     /// Not charged sales tax (most items are).
     pub not_taxable: bool,
+    pub vat_default: VatDefault,
 }
 
 impl NewItem {
@@ -286,6 +290,7 @@ impl NewItem {
             rate: s.rate.to_plain_string(),
             account: Some(s.income_account),
             not_taxable: !s.taxable,
+            vat_default: s.vat_default,
         }
     }
 
@@ -299,6 +304,7 @@ impl NewItem {
             rate,
             income_account,
             taxable: !self.not_taxable,
+            vat_default: self.vat_default,
         })
     }
 }
@@ -984,8 +990,62 @@ pub(crate) fn register(ui: &mut Ui, c: &Company, account: AccountId, out: &mut V
 
 // ----- customers / vendors -----------------------------------------------------------
 
+/// A picker for a customer, vendor or item's default VAT code.
+fn vat_default_combo(
+    ui: &mut Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    c: &Company,
+    value: &mut VatDefault,
+) -> bool {
+    let default_name = c
+        .default_vat_code()
+        .and_then(|id| c.vat_code(id))
+        .map(|k| format!("Default ({})", k.name))
+        .unwrap_or_else(|| "Company default".to_string());
+    let shown = match *value {
+        VatDefault::Company => "Default".to_string(),
+        VatDefault::NoVat => "No VAT".to_string(),
+        VatDefault::Code(id) => c
+            .vat_code(id)
+            .map_or_else(|| "No VAT".to_string(), |k| k.name.clone()),
+    };
+    let before = *value;
+    let mut changed = false;
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(shown)
+        .width(115.0)
+        .show_ui(ui, |ui| {
+            if ui
+                .selectable_value(value, VatDefault::Company, default_name.as_str())
+                .clicked()
+            {
+                changed = *value != before;
+            }
+            for k in c
+                .vat_codes
+                .iter()
+                .filter(|k| k.active || before == VatDefault::Code(k.id))
+            {
+                if ui
+                    .selectable_value(value, VatDefault::Code(k.id), k.name.as_str())
+                    .clicked()
+                {
+                    changed = *value != before;
+                }
+            }
+            if ui
+                .selectable_value(value, VatDefault::NoVat, "No VAT")
+                .on_hover_text("Outside VAT (e.g. an unregistered supplier or disbursement)")
+                .clicked()
+            {
+                changed = *value != before;
+            }
+        });
+    changed
+}
+
 /// The contact fields; with `ship_to`, a customer's ship-to address too.
-fn contact_editor(ui: &mut Ui, salt: &str, n: &mut ContactInput, ship_to: bool) {
+fn contact_editor(ui: &mut Ui, c: &Company, salt: &str, n: &mut ContactInput, ship_to: bool) {
     egui::Grid::new(salt)
         .num_columns(4)
         .spacing([10.0, 4.0])
@@ -1022,6 +1082,10 @@ fn contact_editor(ui: &mut Ui, salt: &str, n: &mut ContactInput, ship_to: bool) 
             ui.end_row();
             widgets::hint_label(ui, "VAT/GST no.");
             field(ui, &mut n.vat_number, 160.0, "if registered");
+            if c.uses_vat() {
+                widgets::hint_label(ui, &format!("Default {}", c.vat_label()));
+                vat_default_combo(ui, (salt, "vat_default"), c, &mut n.vat_default);
+            }
             ui.end_row();
         });
     if ship_to {
@@ -1109,7 +1173,7 @@ fn edit_customer(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec<Acti
     let mut close = false;
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.label(RichText::new(format!("Edit customer: {}", x.contact.name)).strong());
-        contact_editor(ui, "edit_customer", input, true);
+        contact_editor(ui, c, "edit_customer", input, true);
         match edit_buttons(ui, x.active) {
             EditChoice::Save => match input.build() {
                 Ok(contact) => out.push(Action::Run {
@@ -1159,7 +1223,7 @@ fn edit_vendor(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec<Action
     let mut close = false;
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.label(RichText::new(format!("Edit vendor: {}", x.contact.name)).strong());
-        contact_editor(ui, "edit_vendor", input, false);
+        contact_editor(ui, c, "edit_vendor", input, false);
         match edit_buttons(ui, x.active) {
             EditChoice::Save => match input.build() {
                 Ok(contact) => out.push(Action::Run {
@@ -1201,7 +1265,7 @@ pub(crate) fn customers(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut V
     egui::CollapsingHeader::new("New customer")
         .default_open(c.customers.is_empty())
         .show(ui, |ui| {
-            contact_editor(ui, "new_customer", &mut s.new_customer, true);
+            contact_editor(ui, c, "new_customer", &mut s.new_customer, true);
             if ui.button("Add customer").clicked() {
                 match s.new_customer.build() {
                     Ok(contact) => out.push(Action::Run {
@@ -1217,18 +1281,23 @@ pub(crate) fn customers(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut V
         .id_salt("customers_scroll")
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            egui::Grid::new("customers")
+            let vat_on = c.uses_vat();
+            // The Sales tax column appears once there is sales tax (and VAT is off).
+            let taxes = !vat_on
+                && (!c.tax_groups.is_empty()
+                    || c.customers.iter().any(|x| x.tax != CustomerTax::default()));
+            egui::Grid::new(("customers", vat_on, taxes))
                 .striped(true)
                 .spacing([18.0, 4.0])
                 .show(ui, |ui| {
-                    // The Sales tax column appears once there is sales tax.
-                    let taxes = !c.tax_groups.is_empty()
-                        || c.customers.iter().any(|x| x.tax != CustomerTax::default());
                     for h in ["Name", "Email", "Phone", "Terms", "Balance"] {
                         widgets::column_header(ui, h);
                     }
                     if taxes {
                         widgets::column_header(ui, "Sales tax");
+                    }
+                    if vat_on {
+                        widgets::column_header(ui, c.vat_label());
                     }
                     for _ in 0..4 {
                         widgets::column_header(ui, "");
@@ -1243,6 +1312,18 @@ pub(crate) fn customers(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut V
                         money_label(ui, c.customer_balance(x.id), false);
                         if taxes {
                             customer_tax(ui, c, x, &mut s.exemption_notes, out);
+                        }
+                        if vat_on {
+                            let mut vat_default = x.contact.vat_default;
+                            if vat_default_combo(ui, ("cust_vat", x.id), c, &mut vat_default) {
+                                out.push(Action::Run {
+                                    cmd: Command::CustomerSetVatDefault {
+                                        id: x.id,
+                                        vat_default,
+                                    },
+                                    reset: Reset::Nothing,
+                                });
+                            }
                         }
                         if ui
                             .small_button("Edit")
@@ -1278,7 +1359,7 @@ pub(crate) fn vendors(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec
     egui::CollapsingHeader::new("New vendor")
         .default_open(c.vendors.is_empty())
         .show(ui, |ui| {
-            contact_editor(ui, "new_vendor", &mut s.new_vendor, false);
+            contact_editor(ui, c, "new_vendor", &mut s.new_vendor, false);
             if ui.button("Add vendor").clicked() {
                 match s.new_vendor.build() {
                     Ok(contact) => out.push(Action::Run {
@@ -1294,12 +1375,19 @@ pub(crate) fn vendors(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec
         .id_salt("vendors_scroll")
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            egui::Grid::new("vendors")
+            let vat_on = c.uses_vat();
+            egui::Grid::new(("vendors", vat_on))
                 .striped(true)
                 .spacing([18.0, 4.0])
                 .show(ui, |ui| {
-                    for h in ["Name", "Email", "Phone", "Terms", "Balance", "", "", ""] {
+                    for h in ["Name", "Email", "Phone", "Terms", "Balance"] {
                         widgets::column_header(ui, h);
+                    }
+                    if vat_on {
+                        widgets::column_header(ui, c.vat_label());
+                    }
+                    for _ in 0..3 {
+                        widgets::column_header(ui, "");
                     }
                     ui.end_row();
                     let show_inactive = s.show_inactive;
@@ -1309,6 +1397,18 @@ pub(crate) fn vendors(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec
                         ui.label(x.contact.phone.as_str());
                         ui.label(terms_label(x.contact.terms_days));
                         money_label(ui, c.vendor_balance(x.id), false);
+                        if vat_on {
+                            let mut vat_default = x.contact.vat_default;
+                            if vat_default_combo(ui, ("vend_vat", x.id), c, &mut vat_default) {
+                                out.push(Action::Run {
+                                    cmd: Command::VendorSetVatDefault {
+                                        id: x.id,
+                                        vat_default,
+                                    },
+                                    reset: Reset::Nothing,
+                                });
+                            }
+                        }
                         if ui
                             .small_button("Edit")
                             .on_hover_text("Change their name, address, terms or notes")
@@ -1455,16 +1555,21 @@ fn item_fields(ui: &mut Ui, c: &Company, salt: &str, n: &mut NewItem) {
             widgets::account_combo(ui, (salt, "acct"), c, &mut n.account, |k| {
                 matches!(k, AccountType::Income | AccountType::OtherIncome)
             });
-            widgets::hint_label(ui, "Taxable");
-            let mut taxable = !n.not_taxable;
-            if ui
-                .checkbox(&mut taxable, "")
-                .on_hover_text(
-                    "Charge sales tax on it (most goods are taxed; many services are not)",
-                )
-                .changed()
-            {
-                n.not_taxable = !taxable;
+            if c.uses_vat() {
+                widgets::hint_label(ui, &format!("Default {}", c.vat_label()));
+                vat_default_combo(ui, (salt, "vat_default"), c, &mut n.vat_default);
+            } else {
+                widgets::hint_label(ui, "Taxable");
+                let mut taxable = !n.not_taxable;
+                if ui
+                    .checkbox(&mut taxable, "")
+                    .on_hover_text(
+                        "Charge sales tax on it (most goods are taxed; many services are not)",
+                    )
+                    .changed()
+                {
+                    n.not_taxable = !taxable;
+                }
             }
             ui.end_row();
         });
@@ -1543,17 +1648,19 @@ pub(crate) fn items(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec<A
             }
         });
     ui.add_space(6.0);
-    egui::Grid::new("items")
+    let vat_on = c.uses_vat();
+    egui::Grid::new(("items", vat_on))
         .striped(true)
         .spacing([18.0, 4.0])
         .show(ui, |ui| {
+            let tax_header = if vat_on { c.vat_label() } else { "Taxable" };
             for h in [
                 "Name",
                 "Type",
                 "Description",
                 "Rate",
                 "Income account",
-                "Taxable",
+                tax_header,
                 "",
             ] {
                 widgets::column_header(ui, h);
@@ -1566,18 +1673,31 @@ pub(crate) fn items(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec<A
                 ui.label(x.spec.description.as_str());
                 money_label(ui, x.spec.rate, false);
                 ui.label(c.account_name(x.spec.income_account));
-                let mut taxable = x.spec.taxable;
-                if ui
-                    .checkbox(&mut taxable, "")
-                    .on_hover_text(
-                        "Charge sales tax on it. Invoices already recorded keep their tax.",
-                    )
-                    .changed()
-                {
-                    out.push(Action::Run {
-                        cmd: Command::ItemSetTaxable { id: x.id, taxable },
-                        reset: Reset::Nothing,
-                    });
+                if vat_on {
+                    let mut vat_default = x.spec.vat_default;
+                    if vat_default_combo(ui, ("item_vat", x.id), c, &mut vat_default) {
+                        out.push(Action::Run {
+                            cmd: Command::ItemSetVatDefault {
+                                id: x.id,
+                                vat_default,
+                            },
+                            reset: Reset::Nothing,
+                        });
+                    }
+                } else {
+                    let mut taxable = x.spec.taxable;
+                    if ui
+                        .checkbox(&mut taxable, "")
+                        .on_hover_text(
+                            "Charge sales tax on it. Invoices already recorded keep their tax.",
+                        )
+                        .changed()
+                    {
+                        out.push(Action::Run {
+                            cmd: Command::ItemSetTaxable { id: x.id, taxable },
+                            reset: Reset::Nothing,
+                        });
+                    }
                 }
                 if ui
                     .small_button("Edit")
@@ -1875,6 +1995,7 @@ mod tests {
             name: "Dana Ortiz".into(),
             company: "Maple Street Cafe".into(),
             vat_number: String::new(),
+            vat_default: VatDefault::Company,
             email: "orders@maple.example".into(),
             phone: "801-555-0100".into(),
             address: Address {
@@ -1931,5 +2052,15 @@ mod tests {
         });
         assert!(out.is_empty());
         assert!(s.editing_customer.is_some() && s.editing_item.is_some());
+
+        // And with VAT on: default VAT columns and editors draw without actions.
+        let vc = crate::forms::tests::vat_books();
+        let mut vs = ListState::default();
+        crate::theme::test_frame(&ctx, |ui| {
+            customers(ui, &vc, &mut vs, &mut out);
+            vendors(ui, &vc, &mut vs, &mut out);
+            items(ui, &vc, &mut vs, &mut out);
+        });
+        assert!(out.is_empty());
     }
 }

@@ -85,6 +85,7 @@ impl Who<'_> {
             },
             terms_days: self.terms,
             vat_number: String::new(),
+            vat_default: ledgercraft_ledger::VatDefault::Company,
             notes: self.notes.into(),
             ship_to: Address::default(),
         }
@@ -489,6 +490,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         rate: dollars(2400),
         income_account: sales,
         taxable: true,
+        vat_default: ledgercraft_ledger::VatDefault::Company,
     })?;
     let chair = c.add_item(ItemSpec {
         name: "Chair".into(),
@@ -497,6 +499,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         rate: dollars(325),
         income_account: sales,
         taxable: true,
+        vat_default: ledgercraft_ledger::VatDefault::Company,
     })?;
     let design = c.add_item(ItemSpec {
         name: "Design Hours".into(),
@@ -506,6 +509,7 @@ pub fn sample_company() -> LedgerResult<Company> {
         income_account: service,
         // Design work is a service: not taxed.
         taxable: false,
+        vat_default: ledgercraft_ledger::VatDefault::Company,
     })?;
 
     let line = |item, desc: &str, qty: i64, rate: Money, account| SalesLine {
@@ -1108,6 +1112,7 @@ fn rest_of_year(
         rate: dollars(890),
         income_account: sales,
         taxable: true,
+        vat_default: ledgercraft_ledger::VatDefault::Company,
     })?;
     let delivery = c.add_item(ItemSpec {
         name: "Delivery".into(),
@@ -1116,6 +1121,7 @@ fn rest_of_year(
         rate: dollars(75),
         income_account: sales,
         taxable: false,
+        vat_default: ledgercraft_ledger::VatDefault::Company,
     })?;
     let refinish = c.add_item(ItemSpec {
         name: "Refinishing".into(),
@@ -1124,6 +1130,7 @@ fn rest_of_year(
         rate: dollars(65),
         income_account: service,
         taxable: false,
+        vat_default: ledgercraft_ledger::VatDefault::Company,
     })?;
     let rocker = c.add_item(ItemSpec {
         name: "Rocking Chair".into(),
@@ -1132,6 +1139,7 @@ fn rest_of_year(
         rate: dollars(640),
         income_account: sales,
         taxable: true,
+        vat_default: ledgercraft_ledger::VatDefault::Company,
     })?;
 
     // ----- sales tax ---------------------------------------------------------
