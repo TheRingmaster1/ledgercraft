@@ -347,6 +347,7 @@ impl ListState {
             | Reset::NewVatCode
             | Reset::VatCode
             | Reset::VatSettings
+            | Reset::VatAdjustment
             | Reset::Form(_)
             | Reset::NewTax
             | Reset::NewTaxGroup

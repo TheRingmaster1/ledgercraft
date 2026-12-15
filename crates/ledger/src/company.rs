@@ -104,6 +104,9 @@ pub struct Company {
     pub vat: Option<crate::VatSettings>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vat_codes: Vec<crate::VatCode>,
+    /// Manual adjustments included on the VAT return for their period.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vat_adjustments: Vec<crate::VatAdjustment>,
     #[serde(default)]
     next_id: u64,
 }
@@ -140,6 +143,7 @@ impl Company {
             recurring: Vec::new(),
             vat: None,
             vat_codes: Vec::new(),
+            vat_adjustments: Vec::new(),
             next_id: 0,
         }
     }
@@ -193,6 +197,7 @@ impl Company {
             .chain(self.classes.iter().map(|k| k.id.0))
             .chain(self.recurring.iter().map(|r| r.id.0))
             .chain(self.vat_codes.iter().map(|c| c.id.0))
+            .chain(self.vat_adjustments.iter().map(|a| a.id.0))
             .max()
             .unwrap_or(0);
         self.next_id = self.next_id.max(max);

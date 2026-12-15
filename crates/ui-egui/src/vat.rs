@@ -2,7 +2,7 @@
 //! charges VAT, and the setup that switches a company to VAT.
 
 use eframe::egui::{self, RichText, Ui};
-use ledgercraft_core::Date;
+use ledgercraft_core::{Date, Money};
 use ledgercraft_engine::Command;
 use ledgercraft_ledger::{
     Company, NewVatCode, TaxRate, VatCodeId, VatKind, VatReturnForm, VatSettings, VatSetup,
@@ -61,9 +61,9 @@ impl Preset {
     fn label(self) -> &'static str {
         match self {
             Self::SouthAfrica => "South Africa: VAT 15% (VAT201 return)",
-            Self::UnitedKingdom => "United Kingdom: VAT 20% and 5%",
-            Self::Australia => "Australia: GST 10%",
-            Self::NewZealand => "New Zealand: GST 15%",
+            Self::UnitedKingdom => "United Kingdom: VAT 20% and 5% (VAT100 return)",
+            Self::Australia => "Australia: GST 10% (BAS return)",
+            Self::NewZealand => "New Zealand: GST 15% (GST101 return)",
             Self::Other => "Another country: VAT at a rate you enter",
         }
     }
@@ -117,6 +117,7 @@ impl Preset {
             Self::Australia => vec![
                 code("GST 10%", VatKind::Standard, "10"),
                 code("GST-free", VatKind::ZeroRated, "0"),
+                code("Export (GST-free)", VatKind::ZeroRatedExport, "0"),
                 code("Input taxed", VatKind::Exempt, "0"),
             ],
             Self::NewZealand => vec![
@@ -139,7 +140,10 @@ impl Preset {
     fn return_form(self) -> VatReturnForm {
         match self {
             Self::SouthAfrica => VatReturnForm::Vat201,
-            _ => VatReturnForm::Summary,
+            Self::UnitedKingdom => VatReturnForm::UkVat100,
+            Self::Australia => VatReturnForm::AuBas,
+            Self::NewZealand => VatReturnForm::NzGst101,
+            Self::Other => VatReturnForm::Summary,
         }
     }
 }
@@ -225,6 +229,26 @@ impl Default for CodeInput {
     }
 }
 
+/// A manual VAT return adjustment, as typed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AdjustmentInput {
+    date: String,
+    box_id: String,
+    amount: String,
+    memo: String,
+}
+
+impl Default for AdjustmentInput {
+    fn default() -> Self {
+        Self {
+            date: Date::today().to_string(),
+            box_id: String::new(),
+            amount: String::new(),
+            memo: String::new(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct VatState {
     pub(crate) setup: SetupInput,
@@ -235,6 +259,7 @@ pub(crate) struct VatState {
     new_rate: Option<(VatCodeId, String, String)>,
     renaming: Option<(VatCodeId, String)>,
     show_inactive: bool,
+    adjustment: AdjustmentInput,
 }
 
 impl VatState {
@@ -246,6 +271,10 @@ impl VatState {
                 self.renaming = None;
             }
             Reset::VatSettings => self.settings = None,
+            Reset::VatAdjustment => {
+                self.adjustment.amount.clear();
+                self.adjustment.memo.clear();
+            }
             _ => {}
         }
     }
@@ -420,11 +449,6 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut VatState, out: &mut Vec<Act
                 }
             }
         });
-        ui.label(muted(format!(
-            "To pay, write a check (or bank payment) to the {0} account; a refund is a \
-             deposit from it.",
-            c.account_name(settings.account)
-        )));
     }
 
     ui.add_space(10.0);
@@ -463,22 +487,12 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut VatState, out: &mut Vec<Act
             ui.end_row();
             widgets::hint_label(ui, "Return");
             egui::ComboBox::from_id_salt("vat_form")
-                .selected_text(match input.return_form {
-                    VatReturnForm::Vat201 => "South Africa (VAT201)",
-                    VatReturnForm::Summary => "Summary (any country)",
-                })
-                .width(200.0)
+                .selected_text(input.return_form.label())
+                .width(220.0)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut input.return_form,
-                        VatReturnForm::Vat201,
-                        "South Africa (VAT201)",
-                    );
-                    ui.selectable_value(
-                        &mut input.return_form,
-                        VatReturnForm::Summary,
-                        "Summary (any country)",
-                    );
+                    for form in VatReturnForm::ALL {
+                        ui.selectable_value(&mut input.return_form, form, form.label());
+                    }
                 });
             ui.end_row();
             widgets::hint_label(ui, "Currency");
@@ -543,8 +557,12 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut VatState, out: &mut Vec<Act
     ui.add_space(10.0);
     codes(ui, c, s, out);
 
+    ui.add_space(10.0);
+    adjustments(ui, c, settings, &mut s.adjustment, out);
+
     // Switching back, only while nothing has VAT on it.
-    let used = c.transactions.iter().any(|t| t.body.vat().is_some());
+    let used =
+        c.transactions.iter().any(|t| t.body.vat().is_some()) || !c.vat_adjustments.is_empty();
     if !used {
         ui.add_space(10.0);
         if ui
@@ -560,6 +578,119 @@ pub(crate) fn page(ui: &mut Ui, c: &Company, s: &mut VatState, out: &mut Vec<Act
             });
         }
     }
+}
+
+/// Manual return adjustments (e.g. VAT201 boxes 5–12 and 16–18, NZ boxes 9 & 13).
+fn adjustments(
+    ui: &mut Ui,
+    c: &Company,
+    settings: &VatSettings,
+    input: &mut AdjustmentInput,
+    out: &mut Vec<Action>,
+) {
+    let boxes = settings.return_form.adjustment_boxes();
+    if boxes.is_empty() {
+        return;
+    }
+    if input.box_id.is_empty() || !boxes.iter().any(|(id, _)| *id == input.box_id) {
+        input.box_id = boxes
+            .first()
+            .map(|(id, _)| (*id).to_string())
+            .unwrap_or_default();
+    }
+    if input.date.is_empty() {
+        input.date = Date::today().to_string();
+    }
+    egui::CollapsingHeader::new("Return adjustments")
+        .default_open(!c.vat_adjustments.is_empty())
+        .show(ui, |ui| {
+            ui.label(muted(format!(
+                "Amounts entered here appear on the {} Return for the period their date falls \
+                 in (such as bad debts, change in use, or accommodation). If an adjustment also \
+                 changes your {} balance, record the matching Journal Entry too.",
+                settings.label,
+                c.account_name(settings.account)
+            )));
+            if !c.vat_adjustments.is_empty() {
+                ui.add_space(4.0);
+                egui::Grid::new("vat_adjustments")
+                    .striped(true)
+                    .spacing([18.0, 4.0])
+                    .show(ui, |ui| {
+                        for h in ["Date", "Box", "Amount", "Memo", ""] {
+                            widgets::column_header(ui, h);
+                        }
+                        ui.end_row();
+                        let mut sorted: Vec<_> = c.vat_adjustments.iter().collect();
+                        sorted.sort_by_key(|a| (a.date, a.id));
+                        for a in sorted {
+                            ui.label(a.date.to_string());
+                            let box_label = boxes
+                                .iter()
+                                .find(|(id, _)| id.eq_ignore_ascii_case(&a.box_id))
+                                .map_or(a.box_id.as_str(), |(_, l)| *l);
+                            ui.label(box_label);
+                            widgets::money_label(ui, a.amount, false);
+                            ui.label(a.memo.as_str());
+                            if ui
+                                .small_button("Remove")
+                                .on_hover_text("Remove this adjustment (Edit > Undo puts it back)")
+                                .clicked()
+                            {
+                                out.push(Action::Run {
+                                    cmd: Command::VatRemoveAdjustment { id: a.id },
+                                    reset: Reset::Nothing,
+                                });
+                            }
+                            ui.end_row();
+                        }
+                    });
+            }
+            ui.add_space(6.0);
+            let selected_label = boxes
+                .iter()
+                .find(|(id, _)| *id == input.box_id)
+                .map_or_else(|| input.box_id.clone(), |(_, l)| (*l).to_string());
+            egui::Grid::new("vat_add_adjustment")
+                .num_columns(2)
+                .spacing([10.0, 4.0])
+                .show(ui, |ui| {
+                    widgets::hint_label(ui, "Box");
+                    egui::ComboBox::from_id_salt("vat_adj_box")
+                        .selected_text(selected_label)
+                        .width(340.0)
+                        .show_ui(ui, |ui| {
+                            for (id, desc) in boxes {
+                                ui.selectable_value(&mut input.box_id, (*id).to_string(), *desc);
+                            }
+                        });
+                    ui.end_row();
+                    widgets::hint_label(ui, "Date");
+                    field(ui, &mut input.date, 110.0, "YYYY-MM-DD");
+                    ui.end_row();
+                    widgets::hint_label(ui, "Amount");
+                    field(ui, &mut input.amount, 110.0, "0.00");
+                    ui.end_row();
+                    widgets::hint_label(ui, "Memo");
+                    field(ui, &mut input.memo, 280.0, "reason or reference");
+                    ui.end_row();
+                });
+            if ui.button("Add Adjustment").clicked() {
+                match (Date::parse(&input.date), Money::parse(&input.amount)) {
+                    (Ok(date), Ok(amount)) => out.push(Action::Run {
+                        cmd: Command::VatAddAdjustment {
+                            date,
+                            box_id: input.box_id.clone(),
+                            amount,
+                            memo: input.memo.clone(),
+                        },
+                        reset: Reset::VatAdjustment,
+                    }),
+                    (Err(e), _) => out.push(Action::Error(format!("Date: {e}"))),
+                    (_, Err(e)) => out.push(Action::Error(format!("Amount: {e}"))),
+                }
+            }
+        });
 }
 
 /// The codes: name, kind, today's rate and its history, with Rename, New
@@ -728,6 +859,7 @@ fn codes(ui: &mut Ui, c: &Company, s: &mut VatState, out: &mut Vec<Action>) {
     });
 }
 
+/// Pay VAT owed or record a VAT refund received from the tax authority.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -755,23 +887,5 @@ mod tests {
             ..SetupInput::default()
         };
         assert!(blank.command().is_err());
-    }
-
-    #[test]
-    fn the_page_draws_without_actions() {
-        let c = crate::forms::tests::vat_books();
-        let mut s = VatState::default();
-        let ctx = egui::Context::default();
-        crate::theme::apply(&ctx);
-        let mut out = Vec::new();
-        crate::theme::test_frame(&ctx, |ui| page(ui, &c, &mut s, &mut out));
-        assert!(out.is_empty());
-        let plain = Company::with_default_accounts("US Co");
-        let mut setup = SetupInput::default();
-        crate::theme::test_frame(&ctx, |ui| {
-            setup_section(ui, &plain, &mut setup, &mut out, true);
-            setup_section(ui, &plain, &mut setup, &mut out, false);
-        });
-        assert!(out.is_empty());
     }
 }

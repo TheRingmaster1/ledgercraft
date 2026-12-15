@@ -59,3 +59,7 @@ define_id!(
     /// Identifies a VAT (or GST) code, such as Standard 15%.
     VatCodeId, "Q"
 );
+define_id!(
+    /// Identifies a manual VAT return adjustment.
+    VatAdjustmentId, "J"
+);

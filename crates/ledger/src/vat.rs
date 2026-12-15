@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AccountId, AccountType, Class, Company, CustomerId, DatedRate, ItemId, LedgerError,
-    LedgerResult, Party, TaxRate, TxnBody, VatCodeId, VendorId,
+    LedgerResult, Party, TaxRate, TxnBody, VatAdjustmentId, VatCodeId, VendorId,
 };
 
 /// What a VAT code is, which decides where it goes on a VAT return.
@@ -122,9 +122,84 @@ impl VatDefault {
 pub enum VatReturnForm {
     /// South Africa's VAT201 (SARS).
     Vat201,
+    /// United Kingdom's VAT100 (HMRC).
+    UkVat100,
+    /// Australia's Business Activity Statement GST section (ATO).
+    AuBas,
+    /// New Zealand's GST101A (IRD).
+    NzGst101,
     /// Sales, purchases, output and input tax and the net, for anywhere.
     #[default]
     Summary,
+}
+
+impl VatReturnForm {
+    pub const ALL: [Self; 5] = [
+        Self::Vat201,
+        Self::UkVat100,
+        Self::AuBas,
+        Self::NzGst101,
+        Self::Summary,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Vat201 => "South Africa (VAT201)",
+            Self::UkVat100 => "United Kingdom (VAT100)",
+            Self::AuBas => "Australia (BAS)",
+            Self::NzGst101 => "New Zealand (GST101)",
+            Self::Summary => "Summary (any country)",
+        }
+    }
+
+    /// The return boxes that accept manual adjustments: `(box_id, description)`.
+    pub fn adjustment_boxes(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Self::Vat201 => &[
+                ("5", "Box 5 — Accommodation > 28 days (excl. VAT)"),
+                ("7", "Box 7 — Accommodation ≤ 28 days (excl. VAT)"),
+                ("9", "Box 9 — Output tax on accommodation (override)"),
+                (
+                    "10",
+                    "Box 10 — Change in use / second-hand export (incl. VAT)",
+                ),
+                ("11", "Box 11 — Output tax on box 10 (override)"),
+                ("12", "Box 12 — Other and imported services (output tax)"),
+                ("16", "Box 16 — Change in use (input tax)"),
+                ("17", "Box 17 — Bad debts (input tax)"),
+                ("18", "Box 18 — Other (input tax)"),
+            ],
+            Self::UkVat100 => &[
+                ("2", "Box 2 — VAT due on NI acquisitions from EU"),
+                ("8", "Box 8 — Dispatches from NI to EU (excl. VAT)"),
+                ("9", "Box 9 — Acquisitions into NI from EU (excl. VAT)"),
+            ],
+            Self::AuBas => &[
+                ("1A", "1A — GST on sales adjustment"),
+                ("1B", "1B — GST on purchases adjustment"),
+            ],
+            Self::NzGst101 => &[
+                ("9", "Box 9 — Debit adjustments (output GST)"),
+                ("13", "Box 13 — Credit adjustments (input GST)"),
+            ],
+            Self::Summary => &[
+                ("C", "Box C — Output tax adjustment"),
+                ("E", "Box E — Input tax adjustment"),
+            ],
+        }
+    }
+}
+
+/// A manual adjustment included on the VAT return for the period containing `date`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VatAdjustment {
+    pub id: VatAdjustmentId,
+    pub date: Date,
+    /// Return box identifier (e.g. "5", "7", "10", "12", "16", "17", "18").
+    pub box_id: String,
+    pub amount: Money,
+    #[serde(default)]
+    pub memo: String,
 }
 
 /// A company's VAT registration.
@@ -547,6 +622,11 @@ impl Company {
                 "Transactions already have VAT on them".into(),
             ));
         }
+        if !self.vat_adjustments.is_empty() {
+            return Err(LedgerError::InUse(
+                "VAT return adjustments are recorded; remove them first".into(),
+            ));
+        }
         self.vat = None;
         self.vat_codes.clear();
         for c in &mut self.customers {
@@ -559,6 +639,72 @@ impl Company {
             i.spec.vat_default = VatDefault::Company;
         }
         Ok(())
+    }
+
+    /// The active standard VAT code's rate in force on `date` (used for
+    /// derived return boxes such as VAT201 boxes 9 and 11).
+    pub fn standard_vat_rate_on(&self, date: Date) -> TaxRate {
+        self.vat_codes
+            .iter()
+            .find(|c| c.active && c.kind == VatKind::Standard)
+            .or_else(|| self.vat_codes.iter().find(|c| c.kind == VatKind::Standard))
+            .map_or(TaxRate::ZERO, |c| c.rate_on(date))
+    }
+
+    pub fn vat_adjustment(&self, id: VatAdjustmentId) -> Option<&VatAdjustment> {
+        self.vat_adjustments.iter().find(|a| a.id == id)
+    }
+
+    /// Adds a manual adjustment included on the VAT return for the period
+    /// containing `date`.
+    pub fn add_vat_adjustment(
+        &mut self,
+        date: Date,
+        box_id: &str,
+        amount: Money,
+        memo: &str,
+    ) -> LedgerResult<VatAdjustmentId> {
+        if self.vat.is_none() {
+            return Err(LedgerError::Invalid(
+                "VAT is not on for this company".into(),
+            ));
+        }
+        let box_id = box_id.trim();
+        if box_id.is_empty() {
+            return Err(LedgerError::Required("A return box"));
+        }
+        if amount.is_zero() {
+            return Err(LedgerError::Invalid(
+                "Enter a non-zero adjustment amount".into(),
+            ));
+        }
+        let id = VatAdjustmentId(self.alloc());
+        self.vat_adjustments.push(VatAdjustment {
+            id,
+            date,
+            box_id: box_id.to_string(),
+            amount,
+            memo: memo.trim().to_string(),
+        });
+        Ok(id)
+    }
+
+    /// Removes a manual VAT return adjustment.
+    pub fn remove_vat_adjustment(&mut self, id: VatAdjustmentId) -> LedgerResult<()> {
+        let Some(pos) = self.vat_adjustments.iter().position(|a| a.id == id) else {
+            return Err(LedgerError::NotFound(format!("VAT adjustment {id}")));
+        };
+        self.vat_adjustments.remove(pos);
+        Ok(())
+    }
+
+    /// The sum of manual adjustments for `box_id` dated `from` through `to`.
+    pub fn vat_adjustment_total(&self, from: Date, to: Date, box_id: &str) -> Money {
+        self.vat_adjustments
+            .iter()
+            .filter(|a| a.date >= from && a.date <= to && a.box_id.eq_ignore_ascii_case(box_id))
+            .map(|a| a.amount)
+            .fold(Money::ZERO, Money::saturating_add)
     }
 
     /// Changes the registration number, period and defaults.

@@ -186,6 +186,20 @@ pub enum Command {
     /// An item's default VAT code for new sales lines.
     #[serde(rename = "item.setVatDefault")]
     ItemSetVatDefault { id: ItemId, vat_default: VatDefault },
+    /// Adds a manual adjustment to a VAT return box for the period containing `date`.
+    #[serde(rename = "vat.addAdjustment")]
+    VatAddAdjustment {
+        date: Date,
+        box_id: String,
+        amount: Money,
+        #[serde(default)]
+        memo: String,
+    },
+    /// Removes a manual VAT return adjustment.
+    #[serde(rename = "vat.removeAdjustment")]
+    VatRemoveAdjustment {
+        id: ledgercraft_ledger::VatAdjustmentId,
+    },
     /// The company's own currency code, or "" to follow Preferences.
     #[serde(rename = "company.setCurrency")]
     CompanySetCurrency { currency: String },
@@ -342,7 +356,7 @@ pub const CATALOG: &[CommandInfo] = &[
     CommandInfo { id: "class.create", summary: "Add a class (a department, location or line of business). {name}" },
     CommandInfo { id: "class.update", summary: "Rename a class. {id, name}" },
     CommandInfo { id: "class.setActive", summary: "Leave a class off the forms, or list it again. {id, active}" },
-    CommandInfo { id: "vat.enable", summary: "Switch the company from sales tax to VAT or GST. {setup:{label, number?, inclusive?, period_months, period_end_month, return_form?: vat201|summary, from, currency?, codes:[{name, kind: standard|zero_rated|zero_rated_export|exempt|no_vat, rate?}]}}" },
+    CommandInfo { id: "vat.enable", summary: "Switch the company from sales tax to VAT or GST. {setup:{label, number?, inclusive?, period_months, period_end_month, return_form?: vat201|uk_vat100|au_bas|nz_gst101|summary, from, currency?, codes:[{name, kind: standard|zero_rated|zero_rated_export|exempt|no_vat, rate?}]}}" },
     CommandInfo { id: "vat.disable", summary: "Switch VAT off again, while no transaction has VAT. {}" },
     CommandInfo { id: "vat.update", summary: "Change the VAT registration number, period and defaults. {settings:{label, number, account, inclusive, period_months, period_end_month, return_form}}" },
     CommandInfo { id: "vat.createCode", summary: "Add a VAT code. {name, kind, rate?, from}" },
@@ -352,6 +366,8 @@ pub const CATALOG: &[CommandInfo] = &[
     CommandInfo { id: "customer.setVatDefault", summary: "A customer's default VAT code for new sales lines. {id, vat_default: company|no_vat|{code: id}}" },
     CommandInfo { id: "vendor.setVatDefault", summary: "A vendor's default VAT code for new purchase lines. {id, vat_default: company|no_vat|{code: id}}" },
     CommandInfo { id: "item.setVatDefault", summary: "An item's default VAT code for new sales lines. {id, vat_default: company|no_vat|{code: id}}" },
+    CommandInfo { id: "vat.addAdjustment", summary: "Add a manual VAT return adjustment for a box on a date. {date, box_id, amount, memo?}" },
+    CommandInfo { id: "vat.removeAdjustment", summary: "Remove a manual VAT return adjustment. {id}" },
     CommandInfo { id: "company.setCurrency", summary: "Show this company's amounts in its own currency (a code such as ZAR), or \"\" to follow Preferences. {currency}" },
     CommandInfo { id: "import.lists", summary: "Add accounts, customers, vendors and items from IIF or CSV text; names already in the company are skipped. {files:[{list?: accounts|customers|vendors|items (none for IIF), text, name?}]}" },
     CommandInfo { id: "company.openingBalances", summary: "Enter opening balances: a journal entry for accounts, an opening invoice per customer and bill per vendor, offset to Opening Balance Equity. {date, balances:{accounts?:[[id, amount]], customers?:[[id, amount]], vendors?:[[id, amount]]}}" },
@@ -419,6 +435,8 @@ impl Command {
             Self::CustomerSetVatDefault { .. } => "customer.setVatDefault",
             Self::VendorSetVatDefault { .. } => "vendor.setVatDefault",
             Self::ItemSetVatDefault { .. } => "item.setVatDefault",
+            Self::VatAddAdjustment { .. } => "vat.addAdjustment",
+            Self::VatRemoveAdjustment { .. } => "vat.removeAdjustment",
             Self::CompanySetCurrency { .. } => "company.setCurrency",
             Self::ImportLists { .. } => "import.lists",
             Self::CompanyOpeningBalances { .. } => "company.openingBalances",
@@ -491,6 +509,8 @@ impl Command {
             Self::CustomerSetVatDefault { .. } => "Customer VAT Code".into(),
             Self::VendorSetVatDefault { .. } => "Vendor VAT Code".into(),
             Self::ItemSetVatDefault { .. } => "Item VAT Code".into(),
+            Self::VatAddAdjustment { box_id, .. } => format!("VAT Adjustment (Box {box_id})"),
+            Self::VatRemoveAdjustment { .. } => "Remove VAT Adjustment".into(),
             Self::CompanySetCurrency { .. } => "Company Currency".into(),
             Self::ImportLists { .. } => "Import Lists".into(),
             Self::CompanyOpeningBalances { .. } => "Opening Balances".into(),
@@ -741,6 +761,19 @@ impl Command {
             }
             Self::ItemSetVatDefault { id, vat_default } => {
                 c.set_item_vat_default(id, vat_default)?;
+                None
+            }
+            Self::VatAddAdjustment {
+                date,
+                box_id,
+                amount,
+                memo,
+            } => Some(
+                c.add_vat_adjustment(date, &box_id, amount, &memo)?
+                    .to_string(),
+            ),
+            Self::VatRemoveAdjustment { id } => {
+                c.remove_vat_adjustment(id)?;
                 None
             }
             Self::CompanySetCurrency { currency } => {

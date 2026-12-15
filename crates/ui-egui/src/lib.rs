@@ -110,6 +110,7 @@ pub(crate) enum Reset {
     NewVatCode,
     VatCode,
     VatSettings,
+    VatAdjustment,
 }
 
 // `Run` carries a whole `Command` (contacts are large); a handful per frame is fine.

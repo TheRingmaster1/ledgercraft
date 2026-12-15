@@ -228,7 +228,14 @@ impl Session {
         let dates: Vec<Date> = match cmd {
             Command::TxnPost { date, .. }
             | Command::RecurringEnter { date, .. }
-            | Command::CompanyOpeningBalances { date, .. } => vec![*date],
+            | Command::CompanyOpeningBalances { date, .. }
+            | Command::VatAddAdjustment { date, .. } => vec![*date],
+            Command::VatRemoveAdjustment { id } => self
+                .company
+                .vat_adjustment(*id)
+                .map(|a| a.date)
+                .into_iter()
+                .collect(),
             Command::TxnUpdate { id, date, .. } => {
                 txn_date(id).into_iter().chain([*date]).collect()
             }
@@ -333,6 +340,17 @@ impl Session {
                 .map(|t| describe(t.date, &t.number, &t.body))
                 .unwrap_or_default(),
             Command::CompanySetClosing { date: Some(d), .. } => format!("Closed through {d}"),
+            Command::VatAddAdjustment {
+                date,
+                box_id,
+                amount,
+                ..
+            } => format!("{date} · Box {} · {amount}", box_id.trim()),
+            Command::VatRemoveAdjustment { id } => self
+                .company
+                .vat_adjustment(*id)
+                .map(|a| format!("{} · Box {} · {}", a.date, a.box_id, a.amount))
+                .unwrap_or_default(),
             Command::RecurringEnter {
                 id,
                 date,
@@ -1223,5 +1241,71 @@ mod tests {
             buckets[i] = buckets[i].saturating_add(open);
         }
         buckets
+    }
+
+    #[test]
+    fn vat_adjustments_respect_closing_date_and_undo() {
+        use ledgercraft_core::Money;
+        use ledgercraft_ledger::{NewVatCode, TaxRate, VatKind, VatReturnForm, VatSetup};
+        let d = |s: &str| Date::parse(s).unwrap();
+        let mut s = Session::new(Company::with_default_accounts("ZA Co"));
+        s.execute(Command::VatEnable {
+            setup: VatSetup {
+                label: "VAT".into(),
+                number: "4123456789".into(),
+                inclusive: false,
+                period_months: 2,
+                period_end_month: 2,
+                return_form: VatReturnForm::Vat201,
+                from: d("2026-01-01"),
+                currency: Some("ZAR".into()),
+                codes: vec![NewVatCode {
+                    name: "Standard 15%".into(),
+                    kind: VatKind::Standard,
+                    rate: TaxRate::parse("15").unwrap(),
+                }],
+            },
+        })
+        .unwrap();
+        s.execute(Command::VatAddAdjustment {
+            date: d("2026-11-15"),
+            box_id: "17".into(),
+            amount: Money::from_dollars(450),
+            memo: "Bad debt write-off".into(),
+        })
+        .unwrap();
+        assert_eq!(s.company().vat_adjustments.len(), 1);
+        let adj_id = s.company().vat_adjustments[0].id;
+        // Close through Nov 30: adding or removing an adjustment in the closed period is blocked.
+        s.execute(Command::CompanySetClosing {
+            date: Some(d("2026-11-30")),
+            password: None,
+            keep_password: false,
+        })
+        .unwrap();
+        assert!(matches!(
+            s.execute(Command::VatAddAdjustment {
+                date: d("2026-11-20"),
+                box_id: "12".into(),
+                amount: Money::from_dollars(100),
+                memo: String::new(),
+            }),
+            Err(EngineError::Closed(_))
+        ));
+        assert!(matches!(
+            s.execute(Command::VatRemoveAdjustment { id: adj_id }),
+            Err(EngineError::Closed(_))
+        ));
+        // An adjustment after the closing date succeeds and can be undone.
+        s.execute(Command::VatAddAdjustment {
+            date: d("2026-12-05"),
+            box_id: "12".into(),
+            amount: Money::from_dollars(200),
+            memo: "Imported service".into(),
+        })
+        .unwrap();
+        assert_eq!(s.company().vat_adjustments.len(), 2);
+        s.undo();
+        assert_eq!(s.company().vat_adjustments.len(), 1);
     }
 }

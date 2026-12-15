@@ -32,7 +32,7 @@ pub use company::{Company, CompanyInfo, LedgerEntry};
 pub use error::{LedgerError, LedgerResult};
 pub use ids::{
     AccountId, CustomerId, ItemId, RecurringId, TaxComponentId, TaxGroupId, TxnClassId, TxnId,
-    VatCodeId, VendorId,
+    VatAdjustmentId, VatCodeId, VendorId,
 };
 pub use item::{Item, ItemKind, ItemSpec};
 pub use opening::{
@@ -54,8 +54,8 @@ pub use txn::{
     PayBill, Posting, ReceivePayment, Refund, Sale, SalesLine, SalesReceipt, Transaction, TxnBody,
 };
 pub use vat::{
-    is_us_country, vat_on, NewVatCode, VatActivity, VatCode, VatDefault, VatDetail, VatKind,
-    VatLine, VatRelevance, VatReturnForm, VatSettings, VatSetup, VatSide,
+    is_us_country, vat_on, NewVatCode, VatActivity, VatAdjustment, VatCode, VatDefault, VatDetail,
+    VatKind, VatLine, VatRelevance, VatReturnForm, VatSettings, VatSetup, VatSide,
 };
 
 pub use ledgercraft_core::{Date, Money, Qty};
