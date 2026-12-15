@@ -8,6 +8,27 @@ docs/releasing.md.
 
 ## [Unreleased]
 
+### Added (VAT and GST)
+- Default VAT/GST code per customer, vendor and product/service item (including
+  an explicit **No VAT** default for unregistered suppliers or disbursements),
+  editable inline in the Customers, Vendors and Products & Services lists and
+  in their edit forms. Sales lines follow customer → item → company default;
+  bills and checks follow payee → company default, while preserving manual
+  overrides on individual lines. Commands `customer.setVatDefault`,
+  `vendor.setVatDefault` and `item.setVatDefault`.
+- Country VAT/GST return layouts: **United Kingdom (VAT100)**, **Australia
+  (BAS)** and **New Zealand (GST101A)** alongside South Africa's VAT201 and the
+  plain Summary, wired to their country presets and the Return picker on the
+  VAT page.
+- **Return adjustments** on the VAT page (`vat.addAdjustment`,
+  `vat.removeAdjustment`, protected by closing date and recorded in the audit
+  trail) and complete **VAT201 boxes 5–12 and 16–18** (with automatic box 6
+  60% calculation, box 8 total, and boxes 9 & 11 output tax at the active
+  standard rate), plus adjustments for UK VAT100, AU BAS and NZ GST101A.
+- **Pay VAT / Record refund** section on the VAT page showing the VAT control
+  balance and last period's net, with quick-fill buttons to record a check to
+  or refund deposit from the VAT control account.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added (VAT and GST)

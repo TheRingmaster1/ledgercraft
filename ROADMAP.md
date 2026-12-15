@@ -151,14 +151,13 @@ support and offered to test it. See docs/vat.md.
 
 1. ~~Per-company settings: VAT or sales tax, currency, VAT number~~ (done)
 2. ~~VAT codes with dated rates (standard, zero-rated, export, exempt), chosen
-   per line~~ (done); next: a default code per item, customer and vendor
+   per line, with a default code per item, customer and vendor~~ (done)
 3. ~~Output VAT on invoices, sales receipts and credit memos; input VAT on bills
    and checks, posted to a VAT control account~~ (done)
 4. ~~VAT-inclusive amounts, per form with a company default~~ (done)
-5. ~~A VAT return for a period, VAT201 and a summary, with the layout kept as
-   data~~ (done); next: VAT201 adjustment boxes (5–12, 16–18), UK VAT100,
-   Australian BAS, NZ GST101; a Pay VAT window (today: a check to the VAT
-   control account)
+5. ~~A VAT return for a period, with the layout kept as data: South Africa
+   VAT201 (including adjustment boxes 5–12 and 16–18), UK VAT100, Australian
+   BAS, NZ GST101 and a summary; Pay VAT / Record refund on the VAT page~~ (done)
 6. ~~Tax invoices and credit notes with both parties' VAT numbers~~ (done)
 7. Testing with South African users before release (in progress); then
    Canada (GST/HST/PST) on the same foundations
