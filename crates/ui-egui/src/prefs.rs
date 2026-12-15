@@ -572,6 +572,7 @@ fn currency_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
 
 /// Appearance: the theme (with a preview card for each) and the row shading.
 fn appearance_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
+    let page = ui.available_width().min(PAGE_WIDTH);
     ui.label(RichText::new("Theme").strong());
     let follow = ui
         .checkbox(
@@ -587,25 +588,29 @@ fn appearance_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
         prefs.dark_theme = prefs.theme;
         prefs.theme = ThemeId::default();
     }
-    ui.add_space(4.0);
+    ui.add_space(6.0);
     if prefs.follow_system {
+        let light: Vec<ThemeId> = ThemeId::ALL.into_iter().filter(|t| !t.is_dark()).collect();
+        let dark: Vec<ThemeId> = ThemeId::ALL.into_iter().filter(|t| t.is_dark()).collect();
         ui.label(
             RichText::new("When the system is light")
                 .small()
                 .color(theme::muted()),
         );
-        theme_gallery(ui, "light", false, &mut prefs.theme);
+        ui.add_space(2.0);
+        theme_gallery(ui, "light", &light, page, &mut prefs.theme);
         ui.add_space(6.0);
         ui.label(
             RichText::new("When the system is dark")
                 .small()
                 .color(theme::muted()),
         );
-        theme_gallery(ui, "dark", true, &mut prefs.dark_theme);
+        ui.add_space(2.0);
+        theme_gallery(ui, "dark", &dark, page, &mut prefs.dark_theme);
     } else {
-        theme_gallery(ui, "all", false, &mut prefs.theme);
-        theme_gallery(ui, "all_dark", true, &mut prefs.theme);
+        theme_gallery(ui, "all", &ThemeId::ALL, page, &mut prefs.theme);
     }
+    ui.add_space(2.0);
     ui.label(
         RichText::new(
             "Themes change the screen only: printed invoices, statements and reports keep \
@@ -615,7 +620,9 @@ fn appearance_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
         .color(theme::muted()),
     );
 
-    ui.add_space(12.0);
+    ui.add_space(10.0);
+    ui.separator();
+    ui.add_space(6.0);
     ui.label(RichText::new("Row Shading").strong());
     ui.horizontal(|ui| {
         ui.label("Lighter");
@@ -623,31 +630,34 @@ fn appearance_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
         ui.label("Stronger");
     });
     ui.add_space(4.0);
-    // A preview of how the shaded rows will look.
+    // A preview of how the shaded rows will look, framed to match the theme cards.
+    let cur = theme::palette();
+    let preview_inner = (page - 18.0).max(PREVIEW_WIDTH.min(page));
     egui::Frame::NONE
-        .stroke(egui::Stroke::new(1.0_f32, theme::muted()))
-        .corner_radius(4.0)
-        .inner_margin(6.0)
+        .fill(cur.card)
+        .stroke(egui::Stroke::new(1.0_f32, cur.field_border))
+        .corner_radius(6.0)
+        .inner_margin(8.0)
         .show(ui, |ui| {
-            ui.set_width(PREVIEW_WIDTH);
+            ui.set_width(preview_inner);
             for (i, label) in ["Checking", "Savings", "Customers owe you"]
                 .into_iter()
                 .enumerate()
             {
                 let background = ui.painter().add(egui::Shape::Noop);
                 let row = ui.horizontal(|ui| {
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
                     ui.label(label);
                 });
                 if i % 2 == 1 {
                     let rect = row.response.rect;
                     let rect = egui::Rect::from_min_size(
                         rect.min,
-                        egui::vec2(PREVIEW_WIDTH, rect.height()),
+                        egui::vec2(preview_inner, rect.height()),
                     );
                     let shape = egui::Shape::rect_filled(
                         rect.expand2(egui::vec2(0.0, 2.0)),
-                        2.0,
+                        3.0,
                         prefs.stripe(),
                     );
                     ui.painter().set(background, shape);
@@ -667,161 +677,305 @@ fn appearance_section(ui: &mut egui::Ui, prefs: &mut Prefs) {
     });
 }
 
-/// Width of a theme's preview card, and the height of its picture.
-const CARD_WIDTH: f32 = 148.0;
+/// Minimum width of a theme preview card when deciding how many fit a row.
+const MIN_CARD_WIDTH: f32 = 136.0;
+/// Space between theme cards, both across and down.
+const CARD_GAP: f32 = 10.0;
 /// The widest the page beside the list can be: the window, less the list,
 /// the gap and room for the scroll bar.
 const PAGE_WIDTH: f32 = WINDOW_SIZE.x - LIST_WIDTH - PAGE_GAP - 24.0;
-const CARD_PICTURE: f32 = 86.0;
+/// Height of a card's miniature app preview and its labelled footer strip.
+const CARD_PREVIEW_H: f32 = 80.0;
+const CARD_FOOTER_H: f32 = 28.0;
+const CARD_RADIUS: f32 = 8.0;
 
-/// The light (or dark) themes as preview cards; clicking one chooses it.
-/// Laid out in rows of as many as fit the page (at most three), never
-/// wider than it: a row too wide made the window grow past its title bar.
-fn theme_gallery(ui: &mut egui::Ui, salt: &str, dark: bool, chosen: &mut ThemeId) {
-    const GAP: f32 = 10.0;
-    let page = ui.available_width().min(PAGE_WIDTH);
-    let fit = ((page + GAP) / (CARD_WIDTH + GAP)).floor();
-    let per_row = (fit as usize).clamp(1, 3);
-    let themes: Vec<ThemeId> = ThemeId::ALL
-        .into_iter()
-        .filter(|t| t.is_dark() == dark)
-        .collect();
-    for row in themes.chunks(per_row) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = GAP;
-            for id in row {
-                ui.push_id((salt, *id), |ui| {
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(CARD_WIDTH, CARD_PICTURE + 24.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.set_width(CARD_WIDTH);
-                            if theme_card(ui, *id, *chosen == *id).clicked() {
-                                *chosen = *id;
-                            }
-                        },
-                    );
-                });
-            }
-        });
-        ui.add_space(6.0);
+/// Chooses a balanced column count for `count` cards: 2×2 for four cards
+/// instead of an orphan 3+1, 2×1 for two, and up to `max_cols` (e.g. 3×2
+/// for six) otherwise.
+fn gallery_columns(count: usize, max_cols: usize) -> usize {
+    let cap = max_cols.max(1);
+    match count {
+        0 | 1 => 1,
+        2 | 4 => 2.min(cap),
+        _ => cap.min(count),
     }
 }
 
-/// A miniature of the app in a theme: the side bar, a heading, shaded
-/// rows with amounts (one negative) and a button. The chosen one is
-/// outlined and ticked.
-fn theme_card(ui: &mut egui::Ui, id: ThemeId, selected: bool) -> egui::Response {
+/// Themes laid out in a balanced, edge-aligned grid of framed preview cards;
+/// clicking anywhere on a card chooses it. Never wider than `page`.
+fn theme_gallery(
+    ui: &mut egui::Ui,
+    salt: &str,
+    themes: &[ThemeId],
+    page: f32,
+    chosen: &mut ThemeId,
+) {
+    let max_fit = (((page + CARD_GAP) / (MIN_CARD_WIDTH + CARD_GAP)).floor() as usize).clamp(1, 3);
+    let cols = gallery_columns(themes.len(), max_fit);
+    let total_gap = CARD_GAP * cols.saturating_sub(1) as f32;
+    let card_w = ((page - total_gap) / cols as f32).floor().max(100.0);
+    let rows = themes.chunks(cols);
+    let row_count = rows.len();
+    for (row_idx, row) in rows.enumerate() {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = CARD_GAP;
+            for id in row {
+                ui.push_id((salt, *id), |ui| {
+                    if theme_card(ui, *id, card_w, *chosen == *id).clicked() {
+                        *chosen = *id;
+                    }
+                });
+            }
+        });
+        if row_idx + 1 < row_count {
+            ui.add_space(CARD_GAP - ui.spacing().item_spacing.y.min(CARD_GAP));
+        }
+    }
+    ui.add_space(4.0);
+}
+
+/// A self-contained clickable card showing a miniature of the app in `id`
+/// above a footer with the theme's name and palette swatches. The chosen card
+/// carries an accent frame, tinted footer and checkmark badge.
+fn theme_card(ui: &mut egui::Ui, id: ThemeId, width: f32, selected: bool) -> egui::Response {
     let p = id.palette();
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(CARD_WIDTH, CARD_PICTURE), egui::Sense::click());
+    let cur = theme::palette();
+    let total_h = CARD_PREVIEW_H + CARD_FOOTER_H;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, total_h), egui::Sense::click());
     let response = response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(p.blurb);
-    let painter = ui.painter_at(rect.expand(3.0));
-    let text = theme::text_colour_for(p, 0);
-    let bar = |r: egui::Rect, c: Color32| painter.rect_filled(r, 1.0, c);
-    painter.rect_filled(rect, 6.0, p.page);
-    // The side bar, with its selected item.
-    let nav = egui::Rect::from_min_size(rect.min, egui::vec2(36.0, rect.height()));
+    let painter = ui.painter_at(rect);
+
+    let preview = egui::Rect::from_min_size(rect.min, egui::vec2(width, CARD_PREVIEW_H));
+    let footer = egui::Rect::from_min_size(
+        egui::pos2(rect.left(), preview.bottom()),
+        egui::vec2(width, CARD_FOOTER_H),
+    );
+    let top_corners = egui::CornerRadius {
+        nw: CARD_RADIUS as u8,
+        ne: CARD_RADIUS as u8,
+        sw: 0,
+        se: 0,
+    };
+    let bottom_corners = egui::CornerRadius {
+        nw: 0,
+        ne: 0,
+        sw: CARD_RADIUS as u8,
+        se: CARD_RADIUS as u8,
+    };
+
+    // 1. Preview background (the theme's page).
+    painter.rect_filled(preview, top_corners, p.page);
+
+    // 2. Miniature side bar on the left.
+    let nav_w = (width * 0.24).clamp(34.0, 46.0);
+    let nav = egui::Rect::from_min_size(preview.min, egui::vec2(nav_w, preview.height()));
     painter.rect_filled(
         nav,
         egui::CornerRadius {
-            nw: 6,
-            sw: 6,
+            nw: CARD_RADIUS as u8,
             ne: 0,
+            sw: 0,
             se: 0,
         },
         p.nav_bg,
     );
-    for i in 0..4 {
-        let y = rect.top() + 12.0 + 12.0 * i as f32;
-        let item =
-            egui::Rect::from_min_size(egui::pos2(nav.left() + 5.0, y - 3.0), egui::vec2(26.0, 9.0));
+    let bar = |r: egui::Rect, radius: f32, c: Color32| painter.rect_filled(r, radius, c);
+    // Tiny brand bar at top of sidebar.
+    bar(
+        egui::Rect::from_min_size(
+            egui::pos2(nav.left() + 7.0, preview.top() + 9.0),
+            egui::vec2((nav_w - 16.0).max(12.0), 3.0),
+        ),
+        1.5,
+        p.nav_text.gamma_multiply(0.8),
+    );
+    // Three nav items with the second highlighted in the theme's accent.
+    for i in 0..3 {
+        let y = preview.top() + 21.0 + 13.0 * i as f32;
+        let item = egui::Rect::from_min_size(
+            egui::pos2(nav.left() + 5.0, y - 3.0),
+            egui::vec2(nav_w - 10.0, 9.0),
+        );
         if i == 1 {
-            painter.rect_filled(item, 2.0, p.accent);
+            painter.rect_filled(item, 2.5, p.accent);
         }
+        let pill_w = (nav_w - 18.0 - 3.0 * (i % 2) as f32).max(10.0);
+        let pill_col = if i == 1 {
+            p.nav_text
+        } else {
+            p.nav_text.gamma_multiply(0.5)
+        };
         bar(
-            egui::Rect::from_min_size(egui::pos2(nav.left() + 8.0, y), egui::vec2(18.0, 3.0)),
-            p.nav_text,
+            egui::Rect::from_min_size(egui::pos2(nav.left() + 8.0, y), egui::vec2(pill_w, 2.5)),
+            1.25,
+            pill_col,
         );
     }
-    // The page: a heading, shaded rows with amounts, and a button.
-    let left = nav.right() + 8.0;
-    let right = rect.right() - 8.0;
+
+    // 3. Miniature workspace: accent heading, raised card with ledger rows, micro-toolbar.
+    let ws_left = nav.right() + 8.0;
+    let ws_right = preview.right() - 8.0;
+    let ws_w = (ws_right - ws_left).max(40.0);
     bar(
-        egui::Rect::from_min_size(egui::pos2(left, rect.top() + 9.0), egui::vec2(48.0, 5.0)),
+        egui::Rect::from_min_size(
+            egui::pos2(ws_left, preview.top() + 9.0),
+            egui::vec2((ws_w * 0.42).min(46.0), 4.0),
+        ),
+        2.0,
         p.accent,
     );
-    for i in 0..4 {
-        let top = rect.top() + 22.0 + 11.0 * i as f32;
-        let row = egui::Rect::from_x_y_ranges(left - 3.0..=right + 3.0, top..=top + 10.0);
+
+    // Raised ledger card showing card-on-page elevation and alternating row stripes.
+    let mini_card = egui::Rect::from_x_y_ranges(
+        ws_left..=ws_right,
+        (preview.top() + 18.0)..=(preview.bottom() - 18.0),
+    );
+    painter.rect_filled(mini_card, 3.5, p.card);
+    painter.rect_stroke(
+        mini_card,
+        3.5,
+        egui::Stroke::new(0.75_f32, p.field_border.gamma_multiply(0.65)),
+        egui::StrokeKind::Inside,
+    );
+
+    let text_soft = theme::text_colour_for(p, 0).gamma_multiply(0.68);
+    let inner_l = mini_card.left() + 5.0;
+    let inner_r = mini_card.right() - 5.0;
+    let inner_w = (inner_r - inner_l).max(20.0);
+    let row_h = (mini_card.height() - 6.0) / 3.0;
+    for i in 0..3 {
+        let top = mini_card.top() + 3.0 + row_h * i as f32;
         if i % 2 == 1 {
-            painter.rect_filled(row, 1.0, theme::stripe_colour(p, 205));
+            let stripe_rect = egui::Rect::from_x_y_ranges(
+                (mini_card.left() + 2.0)..=(mini_card.right() - 2.0),
+                top..=(top + row_h),
+            );
+            painter.rect_filled(stripe_rect, 1.5, theme::stripe_colour(p, 205));
         }
-        let y = top + 4.0;
+        let cy = top + row_h * 0.5 - 1.25;
+        let label_frac = [0.46_f32, 0.36, 0.42].get(i).copied().unwrap_or(0.42);
         bar(
             egui::Rect::from_min_size(
-                egui::pos2(left, y),
-                egui::vec2(34.0 + 6.0 * (i % 2) as f32, 3.0),
+                egui::pos2(inner_l, cy),
+                egui::vec2(inner_w * label_frac, 2.5),
             ),
-            text,
+            1.25,
+            text_soft,
         );
-        let amount = if i == 2 { p.negative } else { text };
+        let amt_w = (inner_w * 0.24).clamp(14.0, 26.0);
+        let amt_col = match i {
+            0 => p.positive,
+            2 => p.negative,
+            _ => text_soft,
+        };
         bar(
-            egui::Rect::from_min_size(egui::pos2(right - 22.0, y), egui::vec2(22.0, 3.0)),
-            amount,
+            egui::Rect::from_min_size(egui::pos2(inner_r - amt_w, cy), egui::vec2(amt_w, 2.5)),
+            1.25,
+            amt_col,
         );
     }
-    let button = egui::Rect::from_min_size(
-        egui::pos2(right - 34.0, rect.bottom() - 15.0),
-        egui::vec2(34.0, 10.0),
+
+    // Bottom micro-toolbar: field on the left, accented button on the right.
+    let tool_y = preview.bottom() - 13.0;
+    let field_rect = egui::Rect::from_min_size(
+        egui::pos2(ws_left, tool_y + 1.0),
+        egui::vec2((ws_w * 0.44).min(52.0), 7.0),
     );
-    painter.rect_filled(button, 3.0, p.accent_soft);
+    painter.rect_filled(field_rect, 2.0, p.field);
     painter.rect_stroke(
-        button,
-        3.0,
-        egui::Stroke::new(1.0_f32, p.accent),
+        field_rect,
+        2.0,
+        egui::Stroke::new(0.75_f32, p.field_border),
         egui::StrokeKind::Inside,
     );
-    painter.rect_filled(
-        egui::Rect::from_min_size(
-            egui::pos2(left, rect.bottom() - 13.0),
-            egui::vec2(40.0, 6.0),
-        ),
-        2.0,
-        p.field,
-    );
+
+    let btn_w = (ws_w * 0.34).clamp(26.0, 38.0);
+    let btn_rect =
+        egui::Rect::from_min_size(egui::pos2(ws_right - btn_w, tool_y), egui::vec2(btn_w, 9.0));
+    painter.rect_filled(btn_rect, 2.5, p.accent_soft);
     painter.rect_stroke(
-        egui::Rect::from_min_size(
-            egui::pos2(left, rect.bottom() - 13.0),
-            egui::vec2(40.0, 6.0),
-        ),
-        2.0,
-        egui::Stroke::new(1.0_f32, p.field_border),
+        btn_rect,
+        2.5,
+        egui::Stroke::new(0.9_f32, p.accent),
         egui::StrokeKind::Inside,
     );
-    // The outline: the chosen one in the current accent, others faint.
-    let (width, colour) = if selected {
-        (2.5, theme::accent())
-    } else if response.hovered() {
-        (1.5, theme::muted())
+    bar(
+        egui::Rect::from_center_size(btn_rect.center(), egui::vec2(btn_w * 0.52, 2.0)),
+        1.0,
+        p.accent,
+    );
+
+    // 4. Checkmark badge in the top-right corner when selected.
+    if selected {
+        let c = egui::pos2(preview.right() - 11.0, preview.top() + 11.0);
+        painter.circle_filled(c, 8.0, p.page);
+        painter.circle_filled(c, 6.5, cur.accent);
+        let tick = egui::Stroke::new(1.6_f32, Color32::WHITE);
+        let p0 = egui::pos2(c.x - 2.8, c.y + 0.1);
+        let p1 = egui::pos2(c.x - 0.6, c.y + 2.3);
+        let p2 = egui::pos2(c.x + 3.1, c.y - 2.2);
+        painter.line_segment([p0, p1], tick);
+        painter.line_segment([p1, p2], tick);
+    }
+
+    // 5. Integrated footer strip: theme name on the left, 3 palette swatches on the right.
+    let footer_fill = if selected { cur.accent_soft } else { cur.card };
+    painter.rect_filled(footer, bottom_corners, footer_fill);
+    let divider_col = if selected {
+        cur.accent.gamma_multiply(0.35)
     } else {
-        (1.0, p.field_border)
+        cur.field_border.gamma_multiply(0.55)
+    };
+    painter.line_segment(
+        [
+            egui::pos2(rect.left() + 1.0, preview.bottom()),
+            egui::pos2(rect.right() - 1.0, preview.bottom()),
+        ],
+        egui::Stroke::new(1.0_f32, divider_col),
+    );
+
+    let name_col = if selected {
+        cur.accent
+    } else {
+        ui.visuals().text_color()
+    };
+    let name_font = egui::FontId::proportional(12.5);
+    let galley = painter.layout_no_wrap(p.name.to_string(), name_font, name_col);
+    let text_pos = egui::pos2(
+        footer.left() + 9.0,
+        footer.center().y - galley.size().y * 0.5,
+    );
+    painter.galley(text_pos, galley, name_col);
+
+    // Three subtle swatch dots (nav, accent, page) aligned to the right edge of the footer.
+    let swatches = [p.nav_bg, p.accent, p.page];
+    let dot_r = 3.5_f32;
+    let dot_step = 9.0_f32;
+    let first_x = footer.right() - 9.0 - dot_r - dot_step * (swatches.len() - 1) as f32;
+    let dot_stroke = egui::Stroke::new(0.75_f32, cur.field_border.gamma_multiply(0.75));
+    for (i, swatch) in swatches.into_iter().enumerate() {
+        let center = egui::pos2(first_x + dot_step * i as f32, footer.center().y);
+        painter.circle_filled(center, dot_r, swatch);
+        painter.circle_stroke(center, dot_r, dot_stroke);
+    }
+
+    // 6. Outer border drawn inside `rect` so cards align flush with headings and edges.
+    let (stroke_w, stroke_col) = if selected {
+        (2.0_f32, cur.accent)
+    } else if response.hovered() {
+        (1.5_f32, cur.muted)
+    } else {
+        (1.0_f32, cur.field_border)
     };
     painter.rect_stroke(
         rect,
-        6.0,
-        egui::Stroke::new(width, colour),
-        egui::StrokeKind::Outside,
+        CARD_RADIUS,
+        egui::Stroke::new(stroke_w, stroke_col),
+        egui::StrokeKind::Inside,
     );
-    ui.horizontal(|ui| {
-        let name = RichText::new(p.name);
-        ui.label(if selected { name.strong() } else { name });
-        if selected {
-            ui.label(RichText::new("in use").small().color(theme::accent()));
-        }
-    });
+
     response
 }
 
@@ -1115,6 +1269,15 @@ mod tests {
             // title bar.
             assert!(width <= PAGE_WIDTH + 0.5, "{width} wide");
         }
+    }
+
+    #[test]
+    fn gallery_columns_avoid_orphan_rows() {
+        assert_eq!(gallery_columns(6, 3), 3); // 3x2
+        assert_eq!(gallery_columns(4, 3), 2); // 2x2 (no 3+1 orphan)
+        assert_eq!(gallery_columns(2, 3), 2); // 2x1
+        assert_eq!(gallery_columns(3, 3), 3); // 3x1
+        assert_eq!(gallery_columns(4, 1), 1);
     }
 
     #[test]
