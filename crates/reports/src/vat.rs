@@ -635,6 +635,21 @@ pub fn vat_return(company: &Company, from: Date, to: Date) -> Report {
     r
 }
 
+/// Net VAT payable (or refundable, if negative) on the return for `from` through `to`.
+pub fn vat_return_net(company: &Company, from: Date, to: Date) -> Money {
+    let report = vat_return(company, from, to);
+    report
+        .rows
+        .iter()
+        .rev()
+        .find(|row| row.kind == RowKind::Total)
+        .and_then(|row| match row.cells.get(1) {
+            Some(Cell::Money(m)) => Some(*m),
+            _ => None,
+        })
+        .unwrap_or(Money::ZERO)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1232,6 +1247,10 @@ mod tests {
         assert_eq!(boxed(&r, "19"), Money::from_dollars(600));
         // Payable = 2,000 - 600 = 1,400
         assert_eq!(boxed(&r, "20"), Money::from_dollars(1_400));
+        assert_eq!(
+            vat_return_net(&c, d("2026-11-01"), d("2026-12-31")),
+            Money::from_dollars(1_400)
+        );
     }
 
     #[test]

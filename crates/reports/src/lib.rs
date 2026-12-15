@@ -28,7 +28,7 @@ pub use statements::{
     account_register, balance_sheet, profit_and_loss, profit_and_loss_by_class,
     reconciliation_report, transaction_list, trial_balance,
 };
-pub use vat::vat_return;
+pub use vat::{vat_return, vat_return_net};
 
 /// The reports the app offers, for menus and the CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

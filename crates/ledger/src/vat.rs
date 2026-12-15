@@ -651,6 +651,14 @@ impl Company {
             .map_or(TaxRate::ZERO, |c| c.rate_on(date))
     }
 
+    /// The VAT control account's balance (`as_of`, or all dates if `None`):
+    /// positive is owed to the tax authority, negative is a refund due.
+    pub fn vat_balance(&self, as_of: Option<Date>) -> Money {
+        self.vat
+            .as_ref()
+            .map_or(Money::ZERO, |s| self.account_balance(s.account, as_of))
+    }
+
     pub fn vat_adjustment(&self, id: VatAdjustmentId) -> Option<&VatAdjustment> {
         self.vat_adjustments.iter().find(|a| a.id == id)
     }
