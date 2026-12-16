@@ -8,6 +8,8 @@ docs/releasing.md.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
 ### Added (Estimates, Purchase Orders & Vendor Credits)
 - **Estimates -> Invoices**: non-posting customer quotes (`estimate.create`,
   `estimate.update`, `estimate.setStatus`, `estimate.delete`,
