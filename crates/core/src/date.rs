@@ -109,6 +109,16 @@ impl Date {
         Self::from_ymd(y, m, 1).unwrap_or(self)
     }
 
+    pub fn last_of_month(self) -> Self {
+        let (y, m, _) = self.ymd();
+        Self::from_ymd(y, m, days_in_month(y, m)).unwrap_or(self)
+    }
+
+    pub fn is_end_of_month(self) -> bool {
+        let (y, m, d) = self.ymd();
+        d == days_in_month(y, m)
+    }
+
     /// Parses `YYYY-MM-DD` or US-style `M/D/YYYY`.
     pub fn parse(input: &str) -> CoreResult<Self> {
         let s = input.trim();
@@ -258,6 +268,19 @@ mod tests {
                 .to_string(),
             "2025-07-01"
         );
+    }
+
+    #[test]
+    fn last_of_month_and_is_end_of_month() {
+        let d = |s: &str| Date::parse(s).unwrap();
+        assert_eq!(d("2024-02-10").last_of_month(), d("2024-02-29"));
+        assert_eq!(d("2025-02-10").last_of_month(), d("2025-02-28"));
+        assert_eq!(d("2026-04-01").last_of_month(), d("2026-04-30"));
+        assert_eq!(d("2026-12-31").last_of_month(), d("2026-12-31"));
+        assert!(d("2024-02-29").is_end_of_month());
+        assert!(d("2025-02-28").is_end_of_month());
+        assert!(!d("2024-02-28").is_end_of_month());
+        assert!(!d("2026-04-15").is_end_of_month());
     }
 
     #[test]

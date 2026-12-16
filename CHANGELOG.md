@@ -55,6 +55,18 @@ docs/releasing.md.
 - **Budget vs. Actual** (`budget-vs-actual`) report comparing Actual, Budget,
   Over Budget variance and exact `% of Budget` across all P&L accounts and
   sub-account rollups, with Excel percentage formatting.
+- **Cash vs. Accrual reporting** (`Basis: Accrual | Cash` on Reports and
+  `--basis accrual|cash` in `ledgercraft-cli`) for Profit & Loss (all variants),
+  Budget vs. Actual, Balance Sheet and Trial Balance, deferring invoices, bills
+  and credit memos until settled by payments or refunds with exact cumulative
+  largest-remainder allocation.
+- **Statement of Cash Flows** (`Reports > Statement of Cash Flows`, CLI
+  `cash-flow`) using the indirect method across Operating, Investing and
+  Financing activities, reconciling Net Income to ending Bank balances.
+- **Previous Period & Previous Year comparisons** (`Compare` picker on Profit &
+  Loss, Balance Sheet and Statement of Cash Flows; `--compare prev-period|prev-year`
+  in `ledgercraft-cli`) with calendar-month alignment, dollar `Change`, exact
+  `% Change`, negative percentage coloring in UI and red formatting in `.xlsx`.
 
 ## [0.3.0] - 2026-12-07
 

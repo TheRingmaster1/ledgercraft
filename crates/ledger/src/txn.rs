@@ -591,6 +591,30 @@ impl TxnBody {
         Ok(out)
     }
 
+    /// The non-AR/AP postings of an invoice, bill, or credit memo in the
+    /// transaction's normal accrual direction (negative credits for an invoice,
+    /// positive debits for a bill or credit memo). Used to recognize income,
+    /// expenses, and tax proportionately as cash payments settle them.
+    pub(crate) fn cash_basis_offsets(&self) -> LedgerResult<Vec<Posting>> {
+        let mut out = Vec::new();
+        match self {
+            Self::Invoice(inv) => {
+                let party = Some(Party::Customer(inv.customer));
+                sale_postings(&mut out, &inv.sale(), party, false)?;
+            }
+            Self::Bill(b) => {
+                let party = Some(Party::Vendor(b.vendor));
+                purchase_postings(&mut out, &b.lines, b.vat.as_ref(), party)?;
+            }
+            Self::CreditMemo(m) => {
+                let party = Some(Party::Customer(m.customer));
+                sale_postings(&mut out, &m.sale(), party, true)?;
+            }
+            _ => {}
+        }
+        Ok(out)
+    }
+
     /// The VAT on the document, if any.
     pub fn vat(&self) -> Option<&crate::VatDetail> {
         match self {

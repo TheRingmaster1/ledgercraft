@@ -51,6 +51,7 @@ fn usd() -> String {
 pub struct LedgerEntry {
     pub txn: TxnId,
     pub date: Date,
+    pub class: Option<crate::TxnClassId>,
     pub posting: Posting,
 }
 
@@ -1041,6 +1042,7 @@ impl Company {
                     out.push(LedgerEntry {
                         txn: t.id,
                         date: t.date,
+                        class: t.class,
                         posting,
                     });
                 }

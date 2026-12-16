@@ -134,6 +134,14 @@ pub(crate) fn field(label: &str) -> Option<&'static str> {
         "You owe vendors" => "Accounts Payable: the total of all unpaid bills.",
         "Credit cards" => "What you currently owe on credit card accounts.",
         "As of" => "The report shows balances on this date.",
+        "Basis" => {
+            "Accrual counts invoices and bills on their invoice or bill date; Cash counts them \
+             only as payments and refunds settle them."
+        }
+        "Compare" => {
+            "Show the previous period or previous year side-by-side with the dollar and \
+             percentage change."
+        }
         _ => return None,
     })
 }

@@ -133,7 +133,7 @@ fn write_row(
         RowKind::Detail | RowKind::Section => fmt,
     };
     let money = style_totals(Format::new().set_num_format(money_fmt));
-    let percent = style_totals(Format::new().set_num_format("0.0%"));
+    let percent = style_totals(Format::new().set_num_format("0.0%;[Red]-0.0%"));
     for i in 0..columns {
         let c = col(i + 1);
         match line.cells.get(i) {

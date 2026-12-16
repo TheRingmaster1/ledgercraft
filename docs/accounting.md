@@ -132,3 +132,32 @@ negative, so the ending balance is what the statement says you owe.
 
 Income and expense from before the start of the current fiscal year are rolled
 into Retained Earnings; activity since then is shown as Net Income.
+
+## Cash vs. Accrual reporting
+
+Transactions are always stored on the accrual basis, and statements default to
+Accrual. When a report is run on Cash basis (`Basis: Cash` or `--basis cash`),
+LedgerCraft builds a balanced cash-basis posting stream from the same recorded
+transactions without altering the books:
+
+* Unpaid invoices, bills and credit memos emit no postings on their document dates.
+* Payments (`ReceivePayment`), bill payments (`PayBill`) and refunds (`Refund`)
+  recognize income, expenses and taxes on the payment or refund date, allocated
+  proportionally across the paid document's non-A/R, non-A/P lines using exact
+  cumulative integer largest-remainder rounding.
+* Any unapplied customer or vendor payment remains on Accounts Receivable or
+  Accounts Payable until applied, and non-invoice/bill transactions (checks,
+  sales receipts, deposits, journal entries) post normally.
+
+## Statement of Cash Flows
+
+The Statement of Cash Flows uses the indirect method on Accrual books to reconcile
+Net Income to the net change in `Bank` cash accounts over the selected period:
+
+* **Operating Activities**: starts from Net Income and adds back or subtracts net
+  changes in Accounts Receivable, Other Current Assets (including Undeposited Funds),
+  Accounts Payable, Credit Cards and Other Current Liabilities.
+* **Investing Activities**: net cash impact of Fixed Assets and Other Assets.
+* **Financing Activities**: net cash impact of Long Term Liabilities and Equity accounts.
+* **Ending Cash**: equals `Cash at beginning of period + Net cash increase for period`
+  and matches the sum of all `Bank` balances as of the period end date.

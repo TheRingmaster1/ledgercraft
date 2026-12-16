@@ -8,7 +8,9 @@ use ledgercraft_ledger::{
     AccountId, AccountType, Address, Company, Contact, Customer, CustomerId, CustomerTax, Item,
     ItemId, ItemKind, ItemSpec, TxnClassId, TxnId, VatDefault, VendorId,
 };
-use ledgercraft_reports::{account_register, ReportKind};
+use ledgercraft_reports::{
+    account_register, AccountingBasis, ComparePeriod, ReportKind, ReportOptions,
+};
 
 use crate::widgets::{self, field, money_label};
 use crate::{theme, Action, FormKind, Page, Reset};
@@ -363,6 +365,8 @@ pub(crate) struct ReportState {
     pub kind: ReportKind,
     pub from: String,
     pub to: String,
+    pub basis: AccountingBasis,
+    pub compare: ComparePeriod,
 }
 
 impl Default for ReportState {
@@ -373,6 +377,8 @@ impl Default for ReportState {
             kind: ReportKind::ProfitAndLoss,
             from: start.to_string(),
             to: today.to_string(),
+            basis: AccountingBasis::Accrual,
+            compare: ComparePeriod::None,
         }
     }
 }
@@ -1954,6 +1960,24 @@ pub(crate) fn reports(ui: &mut Ui, c: &Company, s: &mut ReportState, out: &mut V
             s.from = today.first_of_month().to_string();
             s.to = today.to_string();
         }
+        if s.kind.supports_basis() {
+            ui.separator();
+            widgets::hint_label(ui, "Basis");
+            ui.selectable_value(&mut s.basis, AccountingBasis::Accrual, "Accrual");
+            ui.selectable_value(&mut s.basis, AccountingBasis::Cash, "Cash");
+        }
+        if s.kind.supports_comparison() {
+            ui.separator();
+            widgets::hint_label(ui, "Compare");
+            egui::ComboBox::from_id_salt("report_compare")
+                .selected_text(s.compare.label())
+                .width(135.0)
+                .show_ui(ui, |ui| {
+                    for cmp in ComparePeriod::ALL {
+                        ui.selectable_value(&mut s.compare, cmp, cmp.label());
+                    }
+                });
+        }
     });
     let (from, to) = match (Date::parse(&s.from), Date::parse(&s.to)) {
         (Ok(f), Ok(t)) => (f, t),
@@ -1962,14 +1986,34 @@ pub(crate) fn reports(ui: &mut Ui, c: &Company, s: &mut ReportState, out: &mut V
             return;
         }
     };
-    let report = s.kind.build(c, from, to);
+    let opts = ReportOptions {
+        basis: if s.kind.supports_basis() {
+            s.basis
+        } else {
+            AccountingBasis::Accrual
+        },
+        compare: if s.kind.supports_comparison() {
+            s.compare
+        } else {
+            ComparePeriod::None
+        },
+    };
+    let report = s.kind.build_with(c, from, to, opts);
+    let mut base = s.kind.cli_id().to_string();
+    if opts.basis == AccountingBasis::Cash {
+        base.push_str("-cash");
+    }
+    if opts.compare != ComparePeriod::None {
+        base.push('-');
+        base.push_str(opts.compare.cli_id());
+    }
     ui.horizontal_wrapped(|ui| {
         let excel = ui.button("Export to Excel…").on_hover_text(
             "A formatted Excel workbook (.xlsx): money formats, bold totals and sized columns.",
         );
         if excel.clicked() {
             out.push(Action::ExportXlsx {
-                name: format!("{}.xlsx", s.kind.cli_id()),
+                name: format!("{base}.xlsx"),
                 data: report.to_xlsx(crate::currency::current().symbol()),
             });
         }
@@ -1978,7 +2022,7 @@ pub(crate) fn reports(ui: &mut Ui, c: &Company, s: &mut ReportState, out: &mut V
             .on_hover_text("Plain values only, for importing into other programs.");
         if csv.clicked() {
             out.push(Action::ExportCsv {
-                name: format!("{}.csv", s.kind.cli_id()),
+                name: format!("{base}.csv"),
                 csv: report.to_csv(),
             });
         }
@@ -2088,17 +2132,116 @@ mod tests {
         let c = ledgercraft_engine::sample_company().unwrap();
         let ctx = egui::Context::default();
         crate::theme::apply(&ctx);
-        for kind in ReportKind::ALL {
+        let draw = |kind, basis, compare| {
             let mut s = ReportState {
                 kind,
                 from: "2026-01-01".into(),
                 to: "2026-10-31".into(),
+                basis,
+                compare,
             };
             let mut out = Vec::new();
             crate::theme::test_frame(&ctx, |ui| {
                 reports(ui, &c, &mut s, &mut out);
             });
-            assert!(out.is_empty(), "{kind:?} emitted unexpected action");
+            assert!(
+                out.is_empty(),
+                "{kind:?} ({basis:?}, {compare:?}) emitted unexpected action"
+            );
+        };
+        for kind in ReportKind::ALL {
+            draw(kind, AccountingBasis::Accrual, ComparePeriod::None);
+            if kind.supports_basis() {
+                draw(kind, AccountingBasis::Cash, ComparePeriod::None);
+            }
+            if kind.supports_comparison() {
+                draw(
+                    kind,
+                    AccountingBasis::Accrual,
+                    ComparePeriod::PreviousPeriod,
+                );
+                draw(kind, AccountingBasis::Accrual, ComparePeriod::PreviousYear);
+            }
+        }
+    }
+
+    #[test]
+    fn sample_company_cash_basis_and_cash_flow_invariants_hold() {
+        use ledgercraft_reports::Cell;
+
+        let c = ledgercraft_engine::sample_company().unwrap();
+        let from = Date::parse("2026-01-01").unwrap();
+        let to = Date::parse("2026-10-31").unwrap();
+        let last_money = |r: &ledgercraft_reports::Report, label: &str| -> Money {
+            let row = r.rows.iter().rev().find(|row| row.label == label).unwrap();
+            match row.cells.last() {
+                Some(Cell::Money(m)) => *m,
+                _ => Money::ZERO,
+            }
+        };
+
+        // Cash-basis Trial Balance balances.
+        let tb = ledgercraft_reports::trial_balance_with(&c, to, AccountingBasis::Cash);
+        let tb_tot = tb.rows.last().unwrap();
+        assert_eq!(tb_tot.cells[0], tb_tot.cells[1]);
+
+        // Cash-basis Balance Sheet balances.
+        let bs = ledgercraft_reports::balance_sheet_with(
+            &c,
+            to,
+            ReportOptions {
+                basis: AccountingBasis::Cash,
+                compare: ComparePeriod::None,
+            },
+        );
+        assert_eq!(
+            last_money(&bs, "Total Assets"),
+            last_money(&bs, "Total Liabilities and Equity")
+        );
+
+        // Multi-column Cash-basis P&L totals match plain Cash-basis P&L.
+        let pl_cash = ledgercraft_reports::profit_and_loss_with(
+            &c,
+            from,
+            to,
+            ReportOptions {
+                basis: AccountingBasis::Cash,
+                compare: ComparePeriod::None,
+            },
+        );
+        let net_cash = last_money(&pl_cash, "Net Income");
+        for r in [
+            ledgercraft_reports::profit_and_loss_by_month_with(&c, from, to, AccountingBasis::Cash),
+            ledgercraft_reports::profit_and_loss_by_customer_with(
+                &c,
+                from,
+                to,
+                AccountingBasis::Cash,
+            ),
+            ledgercraft_reports::profit_and_loss_by_class_with(&c, from, to, AccountingBasis::Cash),
+        ] {
+            assert_eq!(last_money(&r, "Net Income"), net_cash, "for {}", r.title);
+        }
+
+        // Statement of Cash Flows reconciles beginning + net increase == end == Checking + Savings.
+        let checking = c.account_by_name("Checking").unwrap().id;
+        let savings = c.account_by_name("Savings").unwrap().id;
+        for (f, t) in [
+            (from, to),
+            (
+                Date::parse("2026-04-01").unwrap(),
+                Date::parse("2026-09-30").unwrap(),
+            ),
+        ] {
+            let cf = ledgercraft_reports::cash_flow(&c, f, t);
+            let beg = last_money(&cf, "Cash at beginning of period");
+            let inc = last_money(&cf, "Net cash increase for period");
+            let end = last_money(&cf, "Cash at end of period");
+            let bank_sum = c
+                .account_balance(checking, Some(t))
+                .saturating_add(c.account_balance(savings, Some(t)));
+            assert_eq!(beg.saturating_add(inc), end);
+            assert_eq!(end, bank_sum);
         }
     }
 }

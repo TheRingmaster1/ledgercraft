@@ -662,3 +662,878 @@ fn budget_vs_actual_calculates_variance_subaccounts_and_exact_percents() {
     let text = r.to_text();
     assert!(text.contains("120.5%"));
 }
+
+#[test]
+fn cash_basis_reports_and_reconciliation_across_statements() {
+    use ledgercraft_ledger::{AccountingBasis, PayBill};
+    use ledgercraft_reports::{
+        balance_sheet_with, budget_vs_actual_with, comparison_period,
+        profit_and_loss_by_class_with, profit_and_loss_by_customer_with,
+        profit_and_loss_by_month_with, profit_and_loss_with, trial_balance_with, ComparePeriod,
+        ReportOptions,
+    };
+
+    let mut c = Company::with_default_accounts("Cash Basis Co");
+    let id = |c: &Company, n: &str| c.account_by_name(n).unwrap().id;
+    let checking = id(&c, "Checking");
+    let ar = id(&c, "Accounts Receivable");
+    let ap = id(&c, "Accounts Payable");
+    let sales = id(&c, "Sales");
+    let rent = id(&c, "Rent");
+    let shop = c.add_class("Shop").unwrap();
+    let cust = c
+        .add_customer(Contact {
+            name: "Alpha Co".into(),
+            ..Contact::default()
+        })
+        .unwrap();
+    let vend = c
+        .add_vendor(Contact {
+            name: "Landlord".into(),
+            ..Contact::default()
+        })
+        .unwrap();
+
+    // Invoice $300 in Jan (Class Shop); paid $100 in Jan, $200 in Mar.
+    let inv1 = c
+        .post(
+            d("2026-01-10"),
+            "1",
+            "",
+            TxnBody::Invoice(Invoice {
+                customer: cust,
+                due_date: d("2026-02-10"),
+                ar_account: ar,
+                lines: vec![SalesLine {
+                    item: None,
+                    description: "Batch 1".into(),
+                    qty: Qty::ONE,
+                    rate: Money::from_dollars(300),
+                    account: sales,
+                    taxable: false,
+                }],
+                tax: None,
+                ship_to: None,
+                vat: None,
+            }),
+        )
+        .unwrap();
+    c.set_txn_class(inv1, Some(shop)).unwrap();
+
+    // Unpaid invoice $400 in Feb (ignored on cash basis).
+    c.post(
+        d("2026-02-05"),
+        "2",
+        "",
+        TxnBody::Invoice(Invoice {
+            customer: cust,
+            due_date: d("2026-03-05"),
+            ar_account: ar,
+            lines: vec![SalesLine {
+                item: None,
+                description: "Batch 2".into(),
+                qty: Qty::ONE,
+                rate: Money::from_dollars(400),
+                account: sales,
+                taxable: false,
+            }],
+            tax: None,
+            ship_to: None,
+            vat: None,
+        }),
+    )
+    .unwrap();
+
+    // Payments $100 (Jan) and $200 (Mar).
+    for (dt, amt) in [("2026-01-20", 100), ("2026-03-15", 200)] {
+        c.post(
+            d(dt),
+            "",
+            "",
+            TxnBody::ReceivePayment(ReceivePayment {
+                customer: cust,
+                deposit_to: checking,
+                ar_account: ar,
+                amount: Money::from_dollars(amt),
+                method: "Check".into(),
+                applied: vec![Applied {
+                    txn: inv1,
+                    amount: Money::from_dollars(amt),
+                }],
+            }),
+        )
+        .unwrap();
+    }
+
+    // Bill $250 in Feb: paid $100 in Mar, $150 unpaid.
+    let bill1 = c
+        .post(
+            d("2026-02-10"),
+            "B1",
+            "",
+            TxnBody::Bill(Bill {
+                vendor: vend,
+                due_date: d("2026-03-10"),
+                ap_account: ap,
+                lines: vec![AccountLine {
+                    account: rent,
+                    description: "Feb rent".into(),
+                    amount: Money::from_dollars(250),
+                }],
+                vat: None,
+            }),
+        )
+        .unwrap();
+    c.post(
+        d("2026-03-20"),
+        "",
+        "",
+        TxnBody::PayBill(PayBill {
+            vendor: vend,
+            pay_from: checking,
+            ap_account: ap,
+            amount: Money::from_dollars(100),
+            applied: vec![Applied {
+                txn: bill1,
+                amount: Money::from_dollars(100),
+            }],
+        }),
+    )
+    .unwrap();
+
+    // Budget $200 Sales across Q1 for Budget vs. Actual test.
+    let mut sales_m = [Money::ZERO; 12];
+    sales_m[0] = Money::from_dollars(200);
+    c.set_budget_period(
+        2026,
+        1,
+        vec![BudgetLine {
+            account: sales,
+            months: sales_m,
+        }],
+    )
+    .unwrap();
+
+    let from = d("2026-01-01");
+    let to = d("2026-03-31");
+    let cash_opts = ReportOptions {
+        basis: AccountingBasis::Cash,
+        compare: ComparePeriod::None,
+    };
+
+    // Accrual P&L = $700 Sales - $250 Rent = $450.
+    // Cash P&L    = $300 Sales - $100 Rent = $200.
+    let pl_acc = profit_and_loss(&c, from, to);
+    let pl_cash = profit_and_loss_with(&c, from, to, cash_opts);
+    assert!(pl_acc.period.contains("Accrual Basis"));
+    assert!(pl_cash.period.contains("Cash Basis"));
+    assert_eq!(last_money(&pl_acc, "Net Income"), Money::from_dollars(450));
+    assert_eq!(last_money(&pl_cash, "Net Income"), Money::from_dollars(200));
+
+    // P&L by Month (Cash): Jan +100, Feb 0, Mar +100, Total +200.
+    let pl_m = profit_and_loss_by_month_with(&c, from, to, AccountingBasis::Cash);
+    assert!(pl_m.period.contains("Cash Basis"));
+    let ni_row = pl_m.rows.iter().find(|r| r.label == "Net Income").unwrap();
+    assert_eq!(
+        ni_row.cells,
+        vec![
+            Cell::Money(Money::from_dollars(100)),
+            Cell::Money(Money::ZERO),
+            Cell::Money(Money::from_dollars(100)),
+            Cell::Money(Money::from_dollars(200)),
+        ]
+    );
+
+    // P&L by Customer & Class (Cash) match Total = $200 and inherit invoice class "Shop".
+    let pl_cust = profit_and_loss_by_customer_with(&c, from, to, AccountingBasis::Cash);
+    assert_eq!(last_money(&pl_cust, "Net Income"), Money::from_dollars(200));
+    let pl_class = profit_and_loss_by_class_with(&c, from, to, AccountingBasis::Cash);
+    assert_eq!(pl_class.columns, ["Shop", "Unclassified", "Total"]);
+    assert_eq!(
+        pl_class
+            .rows
+            .iter()
+            .find(|r| r.label == "4000 · Sales")
+            .unwrap()
+            .cells,
+        vec![
+            Cell::Money(Money::from_dollars(300)),
+            Cell::Money(Money::ZERO),
+            Cell::Money(Money::from_dollars(300)),
+        ]
+    );
+    assert_eq!(
+        last_money(&pl_class, "Net Income"),
+        Money::from_dollars(200)
+    );
+
+    // Budget vs. Actual on Cash basis compares $300 Sales actual vs $200 budget -> 150.0%.
+    let bva_cash = budget_vs_actual_with(&c, from, to, AccountingBasis::Cash);
+    assert!(bva_cash.period.contains("Cash Basis"));
+    assert_eq!(
+        bva_cash
+            .rows
+            .iter()
+            .find(|r| r.label == "4000 · Sales")
+            .unwrap()
+            .cells,
+        vec![
+            Cell::Money(Money::from_dollars(300)),
+            Cell::Money(Money::from_dollars(200)),
+            Cell::Money(Money::from_dollars(100)),
+            Cell::Percent(1500),
+        ]
+    );
+
+    // Cash Balance Sheet & Trial Balance have AR = 0, AP = 0, Checking = 200, and balance!
+    let bs_cash = balance_sheet_with(&c, to, cash_opts);
+    assert!(bs_cash.period.contains("Cash Basis"));
+    assert!(
+        bs_cash
+            .rows
+            .iter()
+            .all(|r| !r.label.contains("Accounts Receivable")
+                && !r.label.contains("Accounts Payable"))
+    );
+    assert_eq!(
+        last_money(&bs_cash, "Total Assets"),
+        Money::from_dollars(200)
+    );
+    assert_eq!(
+        last_money(&bs_cash, "Total Liabilities and Equity"),
+        Money::from_dollars(200)
+    );
+
+    let tb_cash = trial_balance_with(&c, to, AccountingBasis::Cash);
+    let tb_tot = tb_cash.rows.last().unwrap();
+    assert_eq!(tb_tot.cells[0], tb_tot.cells[1]);
+    assert_eq!(tb_tot.cells[0], Cell::Money(Money::from_dollars(300)));
+
+    let _ = comparison_period(from, to, ComparePeriod::None);
+}
+
+#[test]
+fn statement_of_cash_flows_reconciles_operating_investing_and_financing() {
+    use ledgercraft_ledger::{JournalEntry, JournalLine};
+    use ledgercraft_reports::cash_flow;
+
+    let mut c = Company::with_default_accounts("CF Co");
+    let id = |c: &Company, n: &str| c.account_by_name(n).unwrap().id;
+    let checking = id(&c, "Checking");
+    let savings = id(&c, "Savings");
+    let undep = id(&c, "Undeposited Funds");
+    let ar = id(&c, "Accounts Receivable");
+    let ap = id(&c, "Accounts Payable");
+    let card = id(&c, "Business Credit Card");
+    let equip = id(&c, "Equipment");
+    let accum = id(&c, "Accumulated Depreciation");
+    let loan = id(&c, "Loan Payable");
+    let equity = id(&c, "Owner's Equity");
+    let draw = id(&c, "Owner's Draw");
+    let sales = id(&c, "Sales");
+    let supplies = id(&c, "Office Supplies");
+    let depr = c
+        .add_account("6700", "Depreciation Expense", AccountType::Expense, "")
+        .unwrap();
+    let cust = c
+        .add_customer(Contact {
+            name: "Cust".into(),
+            ..Contact::default()
+        })
+        .unwrap();
+    let vend = c
+        .add_vendor(Contact {
+            name: "Vend".into(),
+            ..Contact::default()
+        })
+        .unwrap();
+
+    // 2025: Owner invests $10,000 in Checking -> Beginning Cash on 2026-01-01 = $10,000.
+    c.post(
+        d("2025-12-15"),
+        "JE0",
+        "",
+        TxnBody::Journal(JournalEntry {
+            lines: vec![
+                JournalLine {
+                    account: checking,
+                    debit: Money::from_dollars(10_000),
+                    credit: Money::ZERO,
+                    memo: String::new(),
+                    party: None,
+                },
+                JournalLine {
+                    account: equity,
+                    debit: Money::ZERO,
+                    credit: Money::from_dollars(10_000),
+                    memo: String::new(),
+                    party: None,
+                },
+            ],
+        }),
+    )
+    .unwrap();
+
+    // 2026 Q1:
+    // - Invoice $1,500 (unpaid -> AR +1,500 => cash impact -1,500)
+    c.post(
+        d("2026-01-15"),
+        "INV1",
+        "",
+        TxnBody::Invoice(Invoice {
+            customer: cust,
+            due_date: d("2026-02-15"),
+            ar_account: ar,
+            lines: vec![SalesLine {
+                item: None,
+                description: "Work".into(),
+                qty: Qty::ONE,
+                rate: Money::from_dollars(1_500),
+                account: sales,
+                taxable: false,
+            }],
+            tax: None,
+            ship_to: None,
+            vat: None,
+        }),
+    )
+    .unwrap();
+    // - ReceivePayment $500 into Undeposited Funds -> AR drops to $1,000, Undep +500 => net AR/Undep = -1,500
+    c.post(
+        d("2026-01-20"),
+        "",
+        "",
+        TxnBody::ReceivePayment(ReceivePayment {
+            customer: cust,
+            deposit_to: undep,
+            ar_account: ar,
+            amount: Money::from_dollars(500),
+            method: "Check".into(),
+            applied: Vec::new(),
+        }),
+    )
+    .unwrap();
+    // - Bill $600 Supplies (unpaid -> AP +600)
+    c.post(
+        d("2026-02-10"),
+        "B1",
+        "",
+        TxnBody::Bill(Bill {
+            vendor: vend,
+            due_date: d("2026-03-10"),
+            ap_account: ap,
+            lines: vec![AccountLine {
+                account: supplies,
+                description: "Paper".into(),
+                amount: Money::from_dollars(600),
+            }],
+            vat: None,
+        }),
+    )
+    .unwrap();
+    // - Credit card charge $200 Supplies (CC +200)
+    c.post(
+        d("2026-02-12"),
+        "",
+        "",
+        TxnBody::Check(Check {
+            payee: Some(Party::Vendor(vend)),
+            pay_from: card,
+            lines: vec![AccountLine {
+                account: supplies,
+                description: "Ink".into(),
+                amount: Money::from_dollars(200),
+            }],
+            vat: None,
+        }),
+    )
+    .unwrap();
+    // - Buy Equipment $4,000 from Checking (Investing -4,000)
+    c.post(
+        d("2026-03-01"),
+        "101",
+        "",
+        TxnBody::Check(Check {
+            payee: None,
+            pay_from: checking,
+            lines: vec![AccountLine {
+                account: equip,
+                description: "Saw".into(),
+                amount: Money::from_dollars(4_000),
+            }],
+            vat: None,
+        }),
+    )
+    .unwrap();
+    // - Non-cash depreciation $300
+    c.post(
+        d("2026-03-31"),
+        "JE1",
+        "",
+        TxnBody::Journal(JournalEntry {
+            lines: vec![
+                JournalLine {
+                    account: depr,
+                    debit: Money::from_dollars(300),
+                    credit: Money::ZERO,
+                    memo: String::new(),
+                    party: None,
+                },
+                JournalLine {
+                    account: accum,
+                    debit: Money::ZERO,
+                    credit: Money::from_dollars(300),
+                    memo: String::new(),
+                    party: None,
+                },
+            ],
+        }),
+    )
+    .unwrap();
+
+    // 2026 Q2:
+    // - Borrow $5,000 into Savings (Financing +5,000), then repay $1,000 loan & draw $750 from Checking.
+    c.post(
+        d("2026-04-05"),
+        "JE2",
+        "",
+        TxnBody::Journal(JournalEntry {
+            lines: vec![
+                JournalLine {
+                    account: savings,
+                    debit: Money::from_dollars(5_000),
+                    credit: Money::ZERO,
+                    memo: String::new(),
+                    party: None,
+                },
+                JournalLine {
+                    account: loan,
+                    debit: Money::ZERO,
+                    credit: Money::from_dollars(5_000),
+                    memo: String::new(),
+                    party: None,
+                },
+            ],
+        }),
+    )
+    .unwrap();
+    c.post(
+        d("2026-05-15"),
+        "102",
+        "",
+        TxnBody::Check(Check {
+            payee: None,
+            pay_from: checking,
+            lines: vec![AccountLine {
+                account: loan,
+                description: "Principal".into(),
+                amount: Money::from_dollars(1_000),
+            }],
+            vat: None,
+        }),
+    )
+    .unwrap();
+    c.post(
+        d("2026-06-01"),
+        "103",
+        "",
+        TxnBody::Check(Check {
+            payee: None,
+            pay_from: checking,
+            lines: vec![AccountLine {
+                account: draw,
+                description: "Draw".into(),
+                amount: Money::from_dollars(750),
+            }],
+            vat: None,
+        }),
+    )
+    .unwrap();
+
+    // Full H1: Beg $10,000, Operating = +400 - 1,000 - 500 + 600 + 200 = -300,
+    // Investing = -4,000 + 300 = -3,700, Financing = +4,000 - 750 = +3,250.
+    // Net change = -750; End = $9,250 ($4,250 Checking + $5,000 Savings).
+    let cf_h1 = cash_flow(&c, d("2026-01-01"), d("2026-06-30"));
+    assert_eq!(last_money(&cf_h1, "Net Income"), Money::from_dollars(400));
+    assert_eq!(
+        last_money(&cf_h1, "Net cash provided by Operating Activities"),
+        Money::from_dollars(-300)
+    );
+    assert_eq!(
+        last_money(&cf_h1, "Net cash provided by Investing Activities"),
+        Money::from_dollars(-3_700)
+    );
+    assert_eq!(
+        last_money(&cf_h1, "Net cash provided by Financing Activities"),
+        Money::from_dollars(3_250)
+    );
+    assert_eq!(
+        last_money(&cf_h1, "Net cash increase for period"),
+        Money::from_dollars(-750)
+    );
+    assert_eq!(
+        last_money(&cf_h1, "Cash at beginning of period"),
+        Money::from_dollars(10_000)
+    );
+    assert_eq!(
+        last_money(&cf_h1, "Cash at end of period"),
+        Money::from_dollars(9_250)
+    );
+
+    // Mid-year Q2: Beg = $6,000 ($10,000 - $4,000 equipment), Net change = +$3,250, End = $9,250.
+    let cf_q2 = cash_flow(&c, d("2026-04-01"), d("2026-06-30"));
+    assert_eq!(
+        last_money(&cf_q2, "Cash at beginning of period"),
+        Money::from_dollars(6_000)
+    );
+    assert_eq!(
+        last_money(&cf_q2, "Net cash increase for period"),
+        Money::from_dollars(3_250)
+    );
+    assert_eq!(
+        last_money(&cf_q2, "Cash at end of period"),
+        Money::from_dollars(9_250)
+    );
+
+    // Reversed date range (`from > to`) yields zero activity and preserves beginning cash.
+    let cf_rev = cash_flow(&c, d("2026-10-31"), d("2026-01-01"));
+    assert_eq!(
+        last_money(&cf_rev, "Net cash increase for period"),
+        Money::ZERO
+    );
+    assert_eq!(
+        last_money(&cf_rev, "Cash at beginning of period"),
+        last_money(&cf_rev, "Cash at end of period")
+    );
+}
+
+#[test]
+fn period_comparisons_and_date_alignment() {
+    use ledgercraft_ledger::AccountingBasis;
+    use ledgercraft_reports::{
+        balance_sheet_with, cash_flow_with, comparison_as_of, comparison_period,
+        profit_and_loss_with, ComparePeriod, ReportOptions,
+    };
+
+    // Comparison date alignment edge cases.
+    assert_eq!(
+        comparison_period(
+            d("2026-03-01"),
+            d("2026-03-31"),
+            ComparePeriod::PreviousPeriod
+        ),
+        Some((d("2026-02-01"), d("2026-02-28")))
+    );
+    assert_eq!(
+        comparison_period(
+            d("2024-03-01"),
+            d("2024-03-31"),
+            ComparePeriod::PreviousPeriod
+        ),
+        Some((d("2024-02-01"), d("2024-02-29")))
+    );
+    assert_eq!(
+        comparison_period(
+            d("2025-02-01"),
+            d("2025-02-28"),
+            ComparePeriod::PreviousYear
+        ),
+        Some((d("2024-02-01"), d("2024-02-29")))
+    );
+    assert_eq!(
+        comparison_period(
+            d("2024-02-01"),
+            d("2024-02-29"),
+            ComparePeriod::PreviousYear
+        ),
+        Some((d("2023-02-01"), d("2023-02-28")))
+    );
+    assert_eq!(
+        comparison_period(
+            d("2026-07-01"),
+            d("2026-09-30"),
+            ComparePeriod::PreviousPeriod
+        ),
+        Some((d("2026-04-01"), d("2026-06-30")))
+    );
+    assert_eq!(
+        comparison_period(
+            d("2026-01-01"),
+            d("2026-12-31"),
+            ComparePeriod::PreviousYear
+        ),
+        Some((d("2025-01-01"), d("2025-12-31")))
+    );
+    // Arbitrary 11-day span: 2026-03-05..2026-03-15 -> 2026-02-22..2026-03-04.
+    assert_eq!(
+        comparison_period(
+            d("2026-03-05"),
+            d("2026-03-15"),
+            ComparePeriod::PreviousPeriod
+        ),
+        Some((d("2026-02-22"), d("2026-03-04")))
+    );
+    assert_eq!(
+        comparison_as_of(d("2026-03-31"), ComparePeriod::PreviousPeriod),
+        Some(d("2026-02-28"))
+    );
+    assert_eq!(
+        comparison_as_of(d("2025-02-28"), ComparePeriod::PreviousYear),
+        Some(d("2024-02-29"))
+    );
+    assert_eq!(
+        comparison_as_of(d("2024-02-29"), ComparePeriod::PreviousYear),
+        Some(d("2023-02-28"))
+    );
+
+    // Company with Fiscal Year starting July 1, sub-accounts, negative-to-positive turn, and zero prior.
+    let mut c = Company::with_default_accounts("Compare Co");
+    c.info.fiscal_year_start_month = 7;
+    let id = |c: &Company, n: &str| c.account_by_name(n).unwrap().id;
+    let checking = id(&c, "Checking");
+    let ar = id(&c, "Accounts Receivable");
+    let sales = id(&c, "Sales");
+    let service = id(&c, "Service Income");
+    let rent = id(&c, "Rent");
+    let storage = c
+        .add_account("6310", "Storage", AccountType::Expense, "")
+        .unwrap();
+    c.set_account_parent(storage, Some(rent)).unwrap();
+    let ads = id(&c, "Advertising and Marketing");
+    let cust = c
+        .add_customer(Contact {
+            name: "Cust".into(),
+            ..Contact::default()
+        })
+        .unwrap();
+
+    // Prior period (2026-06-01..2026-06-30, FY 2025):
+    // $200 Sales (paid cash), $300 Ads check (prior-only expense) -> Net Income = -$100.
+    c.post(
+        d("2026-06-10"),
+        "SR1",
+        "",
+        TxnBody::SalesReceipt(SalesReceipt {
+            customer: Some(cust),
+            deposit_to: checking,
+            method: "Cash".into(),
+            lines: vec![SalesLine {
+                item: None,
+                description: "Sale".into(),
+                qty: Qty::ONE,
+                rate: Money::from_dollars(200),
+                account: sales,
+                taxable: false,
+            }],
+            tax: None,
+            vat: None,
+        }),
+    )
+    .unwrap();
+    c.post(
+        d("2026-06-15"),
+        "101",
+        "",
+        TxnBody::Check(Check {
+            payee: None,
+            pay_from: checking,
+            lines: vec![AccountLine {
+                account: ads,
+                description: "Ad".into(),
+                amount: Money::from_dollars(300),
+            }],
+            vat: None,
+        }),
+    )
+    .unwrap();
+
+    // Current period (2026-07-01..2026-07-31, FY 2026):
+    // $250 Service invoice (unpaid -> Accrual includes it, Cash omits it),
+    // $150 Sales cash receipt, $100 Rent check, $150 Storage sub-account check.
+    // Accrual Current: Income $400 - Expenses $250 = +$150. (Wait: let's check Net Income = +$50 or +$150!)
+    c.post(
+        d("2026-07-05"),
+        "INV1",
+        "",
+        TxnBody::Invoice(Invoice {
+            customer: cust,
+            due_date: d("2026-08-05"),
+            ar_account: ar,
+            lines: vec![SalesLine {
+                item: None,
+                description: "Svc".into(),
+                qty: Qty::ONE,
+                rate: Money::from_dollars(250),
+                account: service,
+                taxable: false,
+            }],
+            tax: None,
+            ship_to: None,
+            vat: None,
+        }),
+    )
+    .unwrap();
+    c.post(
+        d("2026-07-10"),
+        "SR2",
+        "",
+        TxnBody::SalesReceipt(SalesReceipt {
+            customer: Some(cust),
+            deposit_to: checking,
+            method: "Cash".into(),
+            lines: vec![SalesLine {
+                item: None,
+                description: "Item".into(),
+                qty: Qty::ONE,
+                rate: Money::from_dollars(150),
+                account: sales,
+                taxable: false,
+            }],
+            tax: None,
+            vat: None,
+        }),
+    )
+    .unwrap();
+    c.post(
+        d("2026-07-20"),
+        "102",
+        "",
+        TxnBody::Check(Check {
+            payee: None,
+            pay_from: checking,
+            lines: vec![
+                AccountLine {
+                    account: rent,
+                    description: "Rent".into(),
+                    amount: Money::from_dollars(100),
+                },
+                AccountLine {
+                    account: storage,
+                    description: "Unit".into(),
+                    amount: Money::from_dollars(150),
+                },
+            ],
+            vat: None,
+        }),
+    )
+    .unwrap();
+
+    // P&L Accrual Previous Period comparison: Jul 2026 vs Jun 2026.
+    // Net Income: +$150 vs -$100 => Change = +$250, % Change = +250.0% (Percent(2500))!
+    let pl_cmp = profit_and_loss_with(
+        &c,
+        d("2026-07-01"),
+        d("2026-07-31"),
+        ReportOptions {
+            basis: AccountingBasis::Accrual,
+            compare: ComparePeriod::PreviousPeriod,
+        },
+    );
+    assert_eq!(
+        pl_cmp.columns,
+        ["Jul 2026", "Jun 2026", "Change", "% Change"]
+    );
+    let find_row = |r: &ledgercraft_reports::Report, label: &str| {
+        r.rows
+            .iter()
+            .find(|row| row.label == label)
+            .unwrap()
+            .cells
+            .clone()
+    };
+    let m = |n: i64| Cell::Money(Money::from_dollars(n));
+    assert_eq!(
+        find_row(&pl_cmp, "Net Income"),
+        vec![m(150), m(-100), m(250), Cell::Percent(2500)]
+    );
+    // Prior-only Ads appears with $0 vs $300 -> -$300, -100.0%.
+    assert_eq!(
+        find_row(&pl_cmp, "6000 · Advertising and Marketing"),
+        vec![m(0), m(300), m(-300), Cell::Percent(-1000)]
+    );
+    // Current-only Service Income has Empty % Change.
+    assert_eq!(
+        find_row(&pl_cmp, "4100 · Service Income"),
+        vec![m(250), m(0), m(250), Cell::Empty]
+    );
+    // Sub-accounts roll up into Total 6300 · Rent.
+    assert_eq!(
+        find_row(&pl_cmp, "Total 6300 · Rent"),
+        vec![m(250), m(0), m(250), Cell::Empty]
+    );
+
+    // Cash-basis P&L comparison omits the unpaid $250 invoice -> Cash Net Income = -$100 vs -$100 (0.0%).
+    let pl_cash_cmp = profit_and_loss_with(
+        &c,
+        d("2026-07-01"),
+        d("2026-07-31"),
+        ReportOptions {
+            basis: AccountingBasis::Cash,
+            compare: ComparePeriod::PreviousPeriod,
+        },
+    );
+    assert!(pl_cash_cmp.period.contains("Cash Basis"));
+    assert_eq!(
+        find_row(&pl_cash_cmp, "Net Income"),
+        vec![m(-100), m(-100), m(0), Cell::Percent(0)]
+    );
+
+    // Balance Sheet comparison across FY boundary (2026-07-31 FY26 vs 2026-06-30 FY25):
+    // Both columns balance independently AND Change column balances!
+    let bs_cmp = balance_sheet_with(
+        &c,
+        d("2026-07-31"),
+        ReportOptions {
+            basis: AccountingBasis::Accrual,
+            compare: ComparePeriod::PreviousPeriod,
+        },
+    );
+    assert_eq!(
+        bs_cmp.columns,
+        ["2026-07-31", "2026-06-30", "Change", "% Change"]
+    );
+    let bs_assets = find_row(&bs_cmp, "Total Assets");
+    let bs_liab_eq = find_row(&bs_cmp, "Total Liabilities and Equity");
+    assert_eq!(bs_assets[..3], bs_liab_eq[..3]);
+    assert_eq!(bs_assets[0], m(50)); // Checking -200 + AR 250 = +50
+    assert_eq!(bs_assets[1], m(-100)); // Checking -100 on Jun 30
+
+    // Statement of Cash Flows Previous Period comparison + Excel/CSV export.
+    let cf_cmp = cash_flow_with(
+        &c,
+        d("2026-07-01"),
+        d("2026-07-31"),
+        ComparePeriod::PreviousPeriod,
+    );
+    assert_eq!(
+        cf_cmp.columns,
+        ["Jul 2026", "Jun 2026", "Change", "% Change"]
+    );
+    let end_cells = find_row(&cf_cmp, "Cash at end of period");
+    assert_eq!(end_cells[0], m(-200));
+    assert_eq!(end_cells[1], m(-100));
+    assert_eq!(end_cells[2], m(-100));
+    assert_eq!(end_cells[3], Cell::Percent(-1000));
+
+    let xlsx = cf_cmp.to_xlsx("$").unwrap();
+    assert_eq!(xlsx.get(0..2), Some(&b"PK"[..]));
+    let csv = pl_cmp.to_csv();
+    assert!(csv.contains("Net Income,150.00,-100.00,250.00,250.0%"));
+    assert!(csv.contains("6000 · Advertising and Marketing,0.00,300.00,-300.00,-100.0%"));
+    assert!(csv.contains("4100 · Service Income,250.00,0.00,250.00,"));
+
+    // Previous Year comparison compiles and aligns year-over-year.
+    let pl_yoy = profit_and_loss_with(
+        &c,
+        d("2026-07-01"),
+        d("2026-07-31"),
+        ReportOptions {
+            basis: AccountingBasis::Accrual,
+            compare: ComparePeriod::PreviousYear,
+        },
+    );
+    assert_eq!(
+        pl_yoy.columns,
+        ["Jul 2026", "Jul 2025", "Change", "% Change"]
+    );
+}

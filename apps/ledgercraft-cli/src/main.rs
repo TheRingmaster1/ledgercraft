@@ -6,13 +6,13 @@ use std::process::ExitCode;
 
 use ledgercraft_core::Date;
 use ledgercraft_engine::{new_company, sample_company, Session, CATALOG};
-use ledgercraft_reports::ReportKind;
+use ledgercraft_reports::{AccountingBasis, ComparePeriod, ReportKind, ReportOptions};
 
 const USAGE: &str = "\
 usage:
   ledgercraft-cli new FILE [--name NAME] [--sample]
   ledgercraft-cli run FILE --cmd JSON [--cmd JSON ...]
-  ledgercraft-cli report FILE KIND [--from DATE] [--to DATE] [--csv]
+  ledgercraft-cli report FILE KIND [--from DATE] [--to DATE] [--basis accrual|cash] [--compare prev-period|prev-year] [--csv]
   ledgercraft-cli accounts FILE
   ledgercraft-cli invoice-pdf FILE NUMBER [--out PDF]
   ledgercraft-cli statement-pdf FILE CUSTOMER [--from DATE] [--to DATE] [--out PDF]
@@ -23,7 +23,7 @@ usage:
   ledgercraft-cli --version
 
 report KIND is one of: pl, pl-by-month, pl-by-customer, pl-by-class, budget-vs-actual,
-  balance-sheet, trial-balance, ar-aging, ap-aging, transactions, sales-tax,
+  balance-sheet, cash-flow, trial-balance, ar-aging, ap-aging, transactions, sales-tax,
   sales-by-state, vat-return, audit
 dates are YYYY-MM-DD; --to is also the \"as of\" date
 invoice-pdf saves invoice NUMBER as a PDF (default: \"Invoice NUMBER.pdf\"); a sales
@@ -144,6 +144,30 @@ fn run(args: &[String]) -> Result<(), String> {
             let kind_id = rest.get(1).ok_or("report: which report?")?;
             let kind = ReportKind::from_cli_id(kind_id)
                 .ok_or_else(|| format!("unknown report {kind_id:?}"))?;
+            let basis = if rest.iter().any(|a| a == "--basis") {
+                let raw = flag_value(rest, "--basis").ok_or("--basis needs accrual or cash")?;
+                let parsed = AccountingBasis::from_cli_id(&raw)
+                    .ok_or_else(|| format!("unknown --basis {raw:?}; use accrual or cash"))?;
+                if parsed == AccountingBasis::Cash && !kind.supports_basis() {
+                    return Err(format!("report {kind_id:?} only supports accrual basis"));
+                }
+                parsed
+            } else {
+                AccountingBasis::Accrual
+            };
+            let compare = if rest.iter().any(|a| a == "--compare") {
+                let raw = flag_value(rest, "--compare")
+                    .ok_or("--compare needs none, prev-period, or prev-year")?;
+                let parsed = ComparePeriod::from_cli_id(&raw).ok_or_else(|| {
+                    format!("unknown --compare {raw:?}; use prev-period or prev-year")
+                })?;
+                if parsed != ComparePeriod::None && !kind.supports_comparison() {
+                    return Err(format!("report {kind_id:?} does not support --compare"));
+                }
+                parsed
+            } else {
+                ComparePeriod::None
+            };
             let session = open(file)?;
             let to = match flag_value(rest, "--to") {
                 Some(s) => Date::parse(&s).map_err(|e| e.to_string())?,
@@ -153,7 +177,12 @@ fn run(args: &[String]) -> Result<(), String> {
                 Some(s) => Date::parse(&s).map_err(|e| e.to_string())?,
                 None => to.fiscal_year_start(session.company().info.fiscal_year_start_month),
             };
-            let report = kind.build(session.company(), from, to);
+            let report = kind.build_with(
+                session.company(),
+                from,
+                to,
+                ReportOptions { basis, compare },
+            );
             if rest.iter().any(|a| a == "--csv") {
                 print!("{}", report.to_csv());
             } else {
