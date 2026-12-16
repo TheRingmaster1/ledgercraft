@@ -25,8 +25,9 @@ pub use report::{Cell, Report, Row, RowKind};
 pub use salestax::sales_tax_liability;
 pub use statement_pdf::{statement_pdf, statement_pdf_name};
 pub use statements::{
-    account_register, balance_sheet, profit_and_loss, profit_and_loss_by_class,
-    reconciliation_report, transaction_list, trial_balance,
+    account_register, balance_sheet, budget_vs_actual, profit_and_loss, profit_and_loss_by_class,
+    profit_and_loss_by_customer, profit_and_loss_by_month, reconciliation_report, transaction_list,
+    trial_balance,
 };
 pub use vat::{vat_return, vat_return_net};
 
@@ -34,7 +35,10 @@ pub use vat::{vat_return, vat_return_net};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ReportKind {
     ProfitAndLoss,
+    ProfitAndLossByMonth,
+    ProfitAndLossByCustomer,
     ProfitAndLossByClass,
+    BudgetVsActual,
     BalanceSheet,
     TrialBalance,
     ArAging,
@@ -47,9 +51,12 @@ pub enum ReportKind {
 }
 
 impl ReportKind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 14] = [
         Self::ProfitAndLoss,
+        Self::ProfitAndLossByMonth,
+        Self::ProfitAndLossByCustomer,
         Self::ProfitAndLossByClass,
+        Self::BudgetVsActual,
         Self::BalanceSheet,
         Self::TrialBalance,
         Self::ArAging,
@@ -64,7 +71,10 @@ impl ReportKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::ProfitAndLoss => "Profit & Loss",
+            Self::ProfitAndLossByMonth => "Profit & Loss by Month",
+            Self::ProfitAndLossByCustomer => "Profit & Loss by Customer",
             Self::ProfitAndLossByClass => "Profit & Loss by Class",
+            Self::BudgetVsActual => "Budget vs. Actual",
             Self::BalanceSheet => "Balance Sheet",
             Self::TrialBalance => "Trial Balance",
             Self::ArAging => "A/R Aging Summary",
@@ -81,7 +91,10 @@ impl ReportKind {
     pub fn cli_id(self) -> &'static str {
         match self {
             Self::ProfitAndLoss => "pl",
+            Self::ProfitAndLossByMonth => "pl-by-month",
+            Self::ProfitAndLossByCustomer => "pl-by-customer",
             Self::ProfitAndLossByClass => "pl-by-class",
+            Self::BudgetVsActual => "budget-vs-actual",
             Self::BalanceSheet => "balance-sheet",
             Self::TrialBalance => "trial-balance",
             Self::ArAging => "ar-aging",
@@ -113,7 +126,10 @@ impl ReportKind {
         matches!(
             self,
             Self::ProfitAndLoss
+                | Self::ProfitAndLossByMonth
+                | Self::ProfitAndLossByCustomer
                 | Self::ProfitAndLossByClass
+                | Self::BudgetVsActual
                 | Self::TransactionList
                 | Self::SalesTaxLiability
                 | Self::SalesByState
@@ -130,7 +146,10 @@ impl ReportKind {
     ) -> Report {
         match self {
             Self::ProfitAndLoss => profit_and_loss(company, from, to),
+            Self::ProfitAndLossByMonth => profit_and_loss_by_month(company, from, to),
+            Self::ProfitAndLossByCustomer => profit_and_loss_by_customer(company, from, to),
             Self::ProfitAndLossByClass => profit_and_loss_by_class(company, from, to),
+            Self::BudgetVsActual => budget_vs_actual(company, from, to),
             Self::BalanceSheet => balance_sheet(company, to),
             Self::TrialBalance => trial_balance(company, to),
             Self::ArAging => ar_aging(company, to),

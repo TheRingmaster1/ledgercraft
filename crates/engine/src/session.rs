@@ -384,6 +384,21 @@ impl Session {
                 })
                 .collect::<Vec<_>>()
                 .join(", "),
+            Command::BudgetSet { year, lines, .. } => {
+                format!("{year} · {} accounts", lines.len())
+            }
+            Command::BudgetSetAccount {
+                year,
+                account,
+                months,
+                ..
+            } => {
+                let total = months.iter().fold(ledgercraft_core::Money::ZERO, |acc, m| {
+                    acc.saturating_add(*m)
+                });
+                format!("{year} · {} · {total}", self.company.account_name(*account))
+            }
+            Command::BudgetClear { year, .. } => format!("{year}"),
             _ => String::new(),
         }
     }
@@ -1228,6 +1243,7 @@ mod tests {
             .iter()
             .any(|t| matches!(t.body.party(), Some(Party::Vendor(_)))
                 && matches!(t.body, TxnBody::PayBill(_))));
+        assert!(!c.budgets.is_empty());
     }
 
     /// Open invoices (or bills) on `as_of`, by how late: current, 1-30,
@@ -1360,5 +1376,77 @@ mod tests {
         assert_eq!(s.company().transactions.len(), 1);
         s.undo();
         assert!(s.company().transactions.is_empty());
+    }
+
+    #[test]
+    fn budget_commands_validate_audit_and_undo() {
+        use ledgercraft_core::Money;
+        let mut s = Session::new(Company::with_default_accounts("Budget Engine Co"));
+        let rent = s.company().account_by_name("Rent").unwrap().id;
+        let sales = s.company().account_by_name("Sales").unwrap().id;
+        let checking = s.company().account_by_name("Checking").unwrap().id;
+
+        // budget.setAccount via JSON (omitting optional start_month defaults to 1).
+        let set_acct = format!(
+            r#"{{"command":"budget.setAccount","year":2026,"account":{},"months":[{}180000]}}"#,
+            rent.0,
+            "180000,".repeat(11)
+        );
+        let outcome = s.execute_json(&set_acct).unwrap();
+        assert_eq!(outcome.command, "budget.setAccount");
+        assert_eq!(
+            s.company().budget_amount(rent, 2026, 6),
+            Money::from_dollars(1800)
+        );
+        assert_eq!(
+            s.company().audit.last().map(|a| a.action.as_str()),
+            Some("Account Budget 2026")
+        );
+
+        // budget.set replaces the whole year; invalid balance-sheet account fails without changing books.
+        let bad = format!(
+            r#"{{"command":"budget.set","year":2026,"lines":[{{"account":{},"months":[{}100]}}]}}"#,
+            checking.0,
+            "100,".repeat(11)
+        );
+        assert!(s.execute_json(&bad).is_err());
+        assert_eq!(
+            s.company().budget_amount(rent, 2026, 6),
+            Money::from_dollars(1800)
+        );
+
+        let set_all = format!(
+            r#"{{"command":"budget.set","year":2026,"lines":[{{"account":{},"months":[{}500000]}}]}}"#,
+            sales.0,
+            "500000,".repeat(11)
+        );
+        s.execute_json(&set_all).unwrap();
+        assert_eq!(
+            s.company().budget_amount(sales, 2026, 1),
+            Money::from_dollars(5000)
+        );
+        assert_eq!(s.company().budget_amount(rent, 2026, 1), Money::ZERO);
+
+        // Undo & Redo restore cleanly.
+        assert_eq!(s.undo().as_deref(), Some("Budget 2026"));
+        assert_eq!(
+            s.company().budget_amount(rent, 2026, 1),
+            Money::from_dollars(1800)
+        );
+        assert_eq!(s.redo().as_deref(), Some("Budget 2026"));
+        assert_eq!(
+            s.company().budget_amount(sales, 2026, 1),
+            Money::from_dollars(5000)
+        );
+
+        // budget.clear clears the period and can be undone.
+        s.execute_json(r#"{"command":"budget.clear","year":2026}"#)
+            .unwrap();
+        assert!(s.company().budgets.is_empty());
+        assert_eq!(s.undo().as_deref(), Some("Clear Budget 2026"));
+        assert_eq!(
+            s.company().budget_amount(sales, 2026, 1),
+            Money::from_dollars(5000)
+        );
     }
 }

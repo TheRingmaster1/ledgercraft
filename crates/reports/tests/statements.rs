@@ -1,10 +1,13 @@
 #![cfg(test)]
 
 use ledgercraft_core::{Date, Money, Qty};
-use ledgercraft_ledger::{AccountLine, Bill, Check, Company, Contact, Invoice, SalesLine, TxnBody};
+use ledgercraft_ledger::{
+    AccountLine, AccountType, Applied, Bill, BudgetLine, Check, Company, Contact, CreditMemo,
+    Invoice, Party, ReceivePayment, SalesLine, SalesReceipt, TxnBody,
+};
 use ledgercraft_reports::{
-    ap_aging, ar_aging, balance_sheet, profit_and_loss, profit_and_loss_by_class, trial_balance,
-    Cell, RowKind,
+    ap_aging, ar_aging, balance_sheet, budget_vs_actual, profit_and_loss, profit_and_loss_by_class,
+    profit_and_loss_by_customer, profit_and_loss_by_month, trial_balance, Cell, RowKind,
 };
 
 fn d(s: &str) -> Date {
@@ -226,4 +229,436 @@ fn profit_and_loss_by_class_splits_the_columns() {
         last_money(&r, "Net Income"),
         last_money(&plain, "Net Income")
     );
+}
+
+#[test]
+fn profit_and_loss_by_month_spans_years_subaccounts_and_limits() {
+    let mut c = books();
+    let rent = c.account_by_name("Rent").unwrap().id;
+    let parking = c
+        .add_account("6320", "Parking", AccountType::Expense, "")
+        .unwrap();
+    c.set_account_parent(parking, Some(rent)).unwrap();
+    let checking = c.account_by_name("Checking").unwrap().id;
+    let service = c.account_by_name("Service Income").unwrap().id;
+    let zed = c.customers[0].id;
+
+    // Cross-year invoice in Nov 2025 and check in Jan 2026 + sub-account check in Feb 2026.
+    c.post(
+        d("2025-11-15"),
+        "2",
+        "",
+        TxnBody::Invoice(Invoice {
+            vat: None,
+            customer: zed,
+            due_date: d("2025-12-15"),
+            ar_account: c.account_by_name("Accounts Receivable").unwrap().id,
+            ship_to: None,
+            tax: None,
+            lines: vec![SalesLine {
+                item: None,
+                description: String::new(),
+                qty: Qty::ONE,
+                rate: Money::from_dollars(800),
+                taxable: true,
+                account: service,
+            }],
+        }),
+    )
+    .unwrap();
+    c.post(
+        d("2026-02-20"),
+        "102",
+        "",
+        TxnBody::Check(Check {
+            vat: None,
+            payee: None,
+            pay_from: checking,
+            lines: vec![AccountLine {
+                account: parking,
+                description: String::new(),
+                amount: Money::from_dollars(50),
+            }],
+        }),
+    )
+    .unwrap();
+
+    let r = profit_and_loss_by_month(&c, d("2025-11-01"), d("2026-02-28"));
+    assert_eq!(
+        r.columns,
+        ["Nov 2025", "Dec 2025", "Jan 2026", "Feb 2026", "Total"]
+    );
+    let m = |n: i64| Cell::Money(Money::from_dollars(n));
+    let row = |label: &str| {
+        r.rows
+            .iter()
+            .find(|row| row.label == label)
+            .unwrap()
+            .cells
+            .clone()
+    };
+    assert_eq!(row("Total 6300 · Rent"), [m(0), m(0), m(0), m(350), m(350)]);
+    assert_eq!(row("Net Income"), [m(800), m(0), m(0), m(-550), m(250)]);
+
+    let plain = profit_and_loss(&c, d("2025-11-01"), d("2026-02-28"));
+    assert_eq!(
+        last_money(&r, "Net Income"),
+        last_money(&plain, "Net Income")
+    );
+
+    // Reversed date range returns Total-only zeroed report without panicking.
+    let reversed = profit_and_loss_by_month(&c, d("2026-05-01"), d("2026-01-01"));
+    assert_eq!(reversed.columns, ["Total"]);
+    assert_eq!(last_money(&reversed, "Net Income"), Money::ZERO);
+
+    // Huge date span is capped cleanly with a "Later" bucket while Total still matches P&L.
+    let capped = profit_and_loss_by_month(&c, d("2010-01-01"), d("2030-12-31"));
+    assert_eq!(capped.columns.len(), 121);
+    assert_eq!(capped.columns[119], "Later");
+    assert_eq!(capped.columns[120], "Total");
+    let plain_long = profit_and_loss(&c, d("2010-01-01"), d("2030-12-31"));
+    assert_eq!(
+        last_money(&capped, "Net Income"),
+        last_money(&plain_long, "Net Income")
+    );
+}
+
+#[test]
+fn profit_and_loss_by_customer_splits_and_omits_balance_sheet_only_customers() {
+    let mut c = Company::with_default_accounts("Customer P&L");
+    let id = |c: &Company, n: &str| c.account_by_name(n).unwrap().id;
+    let ar = id(&c, "Accounts Receivable");
+    let checking = id(&c, "Checking");
+    let sales = id(&c, "Sales");
+    let rent = id(&c, "Rent");
+
+    let alpha = c
+        .add_customer(Contact {
+            name: "Alpha Co".into(),
+            ..Contact::default()
+        })
+        .unwrap();
+    let beta = c
+        .add_customer(Contact {
+            name: "Beta Co".into(),
+            ..Contact::default()
+        })
+        .unwrap();
+    let paid_only = c
+        .add_customer(Contact {
+            name: "Gamma Paid Only".into(),
+            ..Contact::default()
+        })
+        .unwrap();
+
+    // Gamma Paid Only has an invoice in 2025 and ONLY a payment in 2026: no P&L column in 2026.
+    let old_inv = c
+        .post(
+            d("2025-12-01"),
+            "100",
+            "",
+            TxnBody::Invoice(Invoice {
+                vat: None,
+                customer: paid_only,
+                due_date: d("2025-12-31"),
+                ar_account: ar,
+                ship_to: None,
+                tax: None,
+                lines: vec![SalesLine {
+                    item: None,
+                    description: String::new(),
+                    qty: Qty::ONE,
+                    rate: Money::from_dollars(400),
+                    taxable: false,
+                    account: sales,
+                }],
+            }),
+        )
+        .unwrap();
+    c.post(
+        d("2026-01-10"),
+        "",
+        "",
+        TxnBody::ReceivePayment(ReceivePayment {
+            customer: paid_only,
+            deposit_to: checking,
+            ar_account: ar,
+            amount: Money::from_dollars(400),
+            method: "ACH".into(),
+            applied: vec![Applied {
+                txn: old_inv,
+                amount: Money::from_dollars(400),
+            }],
+        }),
+    )
+    .unwrap();
+
+    // Alpha: $1,000 invoice + $200 credit memo = $800 net Sales.
+    c.post(
+        d("2026-02-01"),
+        "101",
+        "",
+        TxnBody::Invoice(Invoice {
+            vat: None,
+            customer: alpha,
+            due_date: d("2026-02-01"),
+            ar_account: ar,
+            ship_to: None,
+            tax: None,
+            lines: vec![SalesLine {
+                item: None,
+                description: String::new(),
+                qty: Qty::ONE,
+                rate: Money::from_dollars(1000),
+                taxable: false,
+                account: sales,
+            }],
+        }),
+    )
+    .unwrap();
+    c.post(
+        d("2026-02-05"),
+        "CM1",
+        "",
+        TxnBody::CreditMemo(CreditMemo {
+            vat: None,
+            customer: alpha,
+            ar_account: ar,
+            lines: vec![SalesLine {
+                item: None,
+                description: String::new(),
+                qty: Qty::ONE,
+                rate: Money::from_dollars(200),
+                taxable: false,
+                account: sales,
+            }],
+            tax: None,
+            applied: Vec::new(),
+        }),
+    )
+    .unwrap();
+
+    // Beta: $500 named SalesReceipt, plus $150 check assigned to Beta.
+    c.post(
+        d("2026-02-10"),
+        "SR1",
+        "",
+        TxnBody::SalesReceipt(SalesReceipt {
+            vat: None,
+            customer: Some(beta),
+            deposit_to: checking,
+            method: "Card".into(),
+            lines: vec![SalesLine {
+                item: None,
+                description: String::new(),
+                qty: Qty::ONE,
+                rate: Money::from_dollars(500),
+                taxable: false,
+                account: sales,
+            }],
+            tax: None,
+        }),
+    )
+    .unwrap();
+    c.post(
+        d("2026-02-11"),
+        "501",
+        "",
+        TxnBody::Check(Check {
+            vat: None,
+            payee: Some(Party::Customer(beta)),
+            pay_from: checking,
+            lines: vec![AccountLine {
+                account: rent,
+                description: String::new(),
+                amount: Money::from_dollars(150),
+            }],
+        }),
+    )
+    .unwrap();
+
+    // Walk-in sales receipt (no customer) + general rent check -> No Customer.
+    c.post(
+        d("2026-02-12"),
+        "SR2",
+        "",
+        TxnBody::SalesReceipt(SalesReceipt {
+            vat: None,
+            customer: None,
+            deposit_to: checking,
+            method: "Cash".into(),
+            lines: vec![SalesLine {
+                item: None,
+                description: String::new(),
+                qty: Qty::ONE,
+                rate: Money::from_dollars(300),
+                taxable: false,
+                account: sales,
+            }],
+            tax: None,
+        }),
+    )
+    .unwrap();
+    c.post(
+        d("2026-02-15"),
+        "502",
+        "",
+        TxnBody::Check(Check {
+            vat: None,
+            payee: None,
+            pay_from: checking,
+            lines: vec![AccountLine {
+                account: rent,
+                description: String::new(),
+                amount: Money::from_dollars(600),
+            }],
+        }),
+    )
+    .unwrap();
+
+    let r = profit_and_loss_by_customer(&c, d("2026-01-01"), d("2026-12-31"));
+    assert_eq!(r.columns, ["Alpha Co", "Beta Co", "No Customer", "Total"]);
+    let m = |n: i64| Cell::Money(Money::from_dollars(n));
+    let row = |label: &str| {
+        r.rows
+            .iter()
+            .find(|row| row.label.ends_with(label))
+            .unwrap()
+            .cells
+            .clone()
+    };
+    assert_eq!(row("Sales"), [m(800), m(500), m(300), m(1600)]);
+    assert_eq!(row("Rent"), [m(0), m(150), m(600), m(750)]);
+    assert_eq!(row("Net Income"), [m(800), m(350), m(-300), m(850)]);
+    let plain = profit_and_loss(&c, d("2026-01-01"), d("2026-12-31"));
+    assert_eq!(
+        last_money(&r, "Net Income"),
+        last_money(&plain, "Net Income")
+    );
+}
+
+#[test]
+fn budget_vs_actual_calculates_variance_subaccounts_and_exact_percents() {
+    let mut c = books();
+    let sales = c.account_by_name("Sales").unwrap().id;
+    let service = c.account_by_name("Service Income").unwrap().id;
+    let rent = c.account_by_name("Rent").unwrap().id;
+    let advertising = c.account_by_name("Advertising and Marketing").unwrap().id;
+    let storage = c
+        .add_account("6310", "Storage", AccountType::Expense, "")
+        .unwrap();
+    c.set_account_parent(storage, Some(rent)).unwrap();
+
+    // Actuals in Jan-Feb 2026:
+    // Service Income invoice $1,205
+    let zed = c.customers[0].id;
+    c.post(
+        d("2026-01-15"),
+        "20",
+        "",
+        TxnBody::Invoice(Invoice {
+            vat: None,
+            customer: zed,
+            due_date: d("2026-02-15"),
+            ar_account: c.account_by_name("Accounts Receivable").unwrap().id,
+            ship_to: None,
+            tax: None,
+            lines: vec![SalesLine {
+                item: None,
+                description: String::new(),
+                qty: Qty::ONE,
+                rate: Money::from_dollars(1205),
+                taxable: false,
+                account: service,
+            }],
+        }),
+    )
+    .unwrap();
+    // books() already has Rent $300 and Utilities $200 in Feb 2026 (unbudgeted Utilities).
+
+    // Budget for Jan-Feb 2026:
+    // - Service Income: $1,000 -> Actual $1,205 (120.5%)
+    // - Sales: $500 -> Actual $0 (0.0%), budgeted row with 0 actual appears
+    // - Storage (under Rent): $100 -> Actual $0; Rent total: Actual $300, Budget $100 (300.0%)
+    // - Advertising: $250 -> Actual $0
+    let mut service_m = [Money::ZERO; 12];
+    service_m[0] = Money::from_dollars(500);
+    service_m[1] = Money::from_dollars(500);
+    let mut sales_m = [Money::ZERO; 12];
+    sales_m[0] = Money::from_dollars(500);
+    let mut storage_m = [Money::ZERO; 12];
+    storage_m[1] = Money::from_dollars(100);
+    let mut adv_m = [Money::ZERO; 12];
+    adv_m[0] = Money::from_dollars(250);
+
+    c.set_budget_period(
+        2026,
+        1,
+        vec![
+            BudgetLine {
+                account: service,
+                months: service_m,
+            },
+            BudgetLine {
+                account: sales,
+                months: sales_m,
+            },
+            BudgetLine {
+                account: storage,
+                months: storage_m,
+            },
+            BudgetLine {
+                account: advertising,
+                months: adv_m,
+            },
+        ],
+    )
+    .unwrap();
+
+    let r = budget_vs_actual(&c, d("2026-01-01"), d("2026-02-28"));
+    assert_eq!(
+        r.columns,
+        ["Actual", "Budget", "Over Budget", "% of Budget"]
+    );
+    let row = |label: &str| {
+        r.rows
+            .iter()
+            .find(|row| row.label == label)
+            .unwrap()
+            .cells
+            .clone()
+    };
+    let m = |n: i64| Cell::Money(Money::from_dollars(n));
+
+    assert_eq!(
+        row("4100 · Service Income"),
+        [m(1205), m(1000), m(205), Cell::Percent(1205)]
+    );
+    assert_eq!(
+        row("4000 · Sales"),
+        [m(0), m(500), m(-500), Cell::Percent(0)]
+    );
+    assert_eq!(
+        row("Total Income"),
+        [m(1205), m(1500), m(-295), Cell::Percent(803)]
+    );
+    // Unbudgeted Utilities has Empty % of Budget.
+    assert_eq!(row("6500 · Utilities"), [m(200), m(0), m(200), Cell::Empty]);
+    // Sub-account rolls up under Rent total.
+    assert_eq!(
+        row("Total 6300 · Rent"),
+        [m(300), m(100), m(200), Cell::Percent(3000)]
+    );
+    // Net Income: Actual = 1205 - 500 = 705; Budget = 1500 - 350 = 1150;
+    // Over = -445; 705 / 1150 = 61.304...% -> 61.3%.
+    assert_eq!(
+        row("Net Income"),
+        [m(705), m(1150), m(-445), Cell::Percent(613)]
+    );
+
+    let csv = r.to_csv();
+    assert!(csv.contains("4100 · Service Income,1205.00,1000.00,205.00,120.5%"));
+    assert!(csv.contains("6500 · Utilities,200.00,0.00,200.00,"));
+    let text = r.to_text();
+    assert!(text.contains("120.5%"));
 }

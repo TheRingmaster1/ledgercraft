@@ -43,6 +43,19 @@ docs/releasing.md.
   matching the system), unified clickable preview cards, palette swatches and
   selection checkmarks.
 
+### Added (Reports & Budgets)
+- **Profit & Loss by Month** (`pl-by-month`) and **Profit & Loss by Customer**
+  (`pl-by-customer`) multi-column reports in the UI, CLI, CSV export and
+  formatted Excel workbooks (showing each customer with P&L activity, `"No
+  Customer"`, and `"Total"` matching plain Profit & Loss).
+- Monthly **Budgets** editor (**Lists > Budgets** and commands `budget.set`,
+  `budget.setAccount`, `budget.clear`), with fiscal-year periods, copy-across
+  rows, fill from prior year's actuals or saved budget, account merge support,
+  audit trail entries and full Undo/Redo.
+- **Budget vs. Actual** (`budget-vs-actual`) report comparing Actual, Budget,
+  Over Budget variance and exact `% of Budget` across all P&L accounts and
+  sub-account rollups, with Excel percentage formatting.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added (VAT and GST)

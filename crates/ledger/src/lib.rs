@@ -7,6 +7,7 @@
 
 mod account;
 mod bankfeed;
+mod budget;
 mod classes;
 mod closing;
 mod company;
@@ -26,6 +27,7 @@ mod vat;
 
 pub use account::{Account, AccountType, Class};
 pub use bankfeed::{BankRule, FeedAction, FeedEntry, FeedLine, FeedLink, MATCH_DAYS};
+pub use budget::{budget_period_dates, budget_period_months, Budget, BudgetLine};
 pub use classes::TxnClass;
 pub use closing::{AuditEntry, Closing};
 pub use company::{Company, CompanyInfo, LedgerEntry};

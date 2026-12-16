@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use ledgercraft_core::{Date, Money};
 use ledgercraft_ledger::{
-    Account, AccountId, AccountType, Class, Company, TxnClass, TxnClassId, TxnId,
+    Account, AccountId, AccountType, Class, Company, Customer, CustomerId, Party, TxnClass,
+    TxnClassId, TxnId,
 };
 
 use crate::{Cell, Report, RowKind};
@@ -272,6 +273,223 @@ pub fn profit_and_loss_by_class(company: &Company, from: Date, to: Date) -> Repo
         &headers,
     );
     profit_and_loss_rows(&mut r, company, &amounts, n);
+    r
+}
+
+const MAX_MONTH_COLUMNS: usize = 120;
+
+fn month_abbr(month: u32) -> &'static str {
+    match month {
+        1 => "Jan",
+        2 => "Feb",
+        3 => "Mar",
+        4 => "Apr",
+        5 => "May",
+        6 => "Jun",
+        7 => "Jul",
+        8 => "Aug",
+        9 => "Sep",
+        10 => "Oct",
+        11 => "Nov",
+        _ => "Dec",
+    }
+}
+
+/// Profit & Loss with one column per month in `[from, to]`, then Total.
+/// Ranges spanning more than 120 months fold the tail into a `"Later"` column.
+pub fn profit_and_loss_by_month(company: &Company, from: Date, to: Date) -> Report {
+    if from > to {
+        let mut r = Report::new(
+            "Profit & Loss by Month",
+            &company.info.name,
+            format!("{from} through {to}"),
+            &["Total"],
+        );
+        let amounts = Columns::new();
+        profit_and_loss_rows(&mut r, company, &amounts, 1);
+        return r;
+    }
+    let start_idx = i64::from(from.year()) * 12 + i64::from(from.month()) - 1;
+    let end_idx = i64::from(to.year()) * 12 + i64::from(to.month()) - 1;
+    let span = usize::try_from(end_idx - start_idx + 1).unwrap_or(1);
+    let mut headers: Vec<String> = Vec::with_capacity(span.min(MAX_MONTH_COLUMNS) + 1);
+    let limit = if span <= MAX_MONTH_COLUMNS {
+        span
+    } else {
+        MAX_MONTH_COLUMNS - 1
+    };
+    for offset in 0..limit {
+        let idx = start_idx + i64::try_from(offset).unwrap_or(0);
+        let y = i32::try_from(idx.div_euclid(12)).unwrap_or(from.year());
+        let m = u32::try_from(idx.rem_euclid(12) + 1).unwrap_or(1);
+        headers.push(format!("{} {y}", month_abbr(m)));
+    }
+    if span > MAX_MONTH_COLUMNS {
+        headers.push("Later".to_string());
+    }
+    headers.push("Total".to_string());
+    let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
+    let n = header_refs.len();
+    let month_cols = n.saturating_sub(1);
+    let total_col = n.saturating_sub(1);
+    let mut amounts = Columns::new();
+    for e in company
+        .ledger_entries()
+        .into_iter()
+        .filter(|e| e.date >= from && e.date <= to)
+    {
+        let e_idx = i64::from(e.date.year()) * 12 + i64::from(e.date.month()) - 1;
+        let col = usize::try_from(e_idx - start_idx)
+            .unwrap_or(0)
+            .min(month_cols.saturating_sub(1));
+        let slot = amounts
+            .entry(e.posting.account)
+            .or_insert_with(|| vec![Money::ZERO; n]);
+        for i in [col, total_col] {
+            if let Some(m) = slot.get_mut(i) {
+                *m = m.saturating_add(e.posting.amount);
+            }
+        }
+    }
+    let mut r = Report::new(
+        "Profit & Loss by Month",
+        &company.info.name,
+        format!("{from} through {to}"),
+        &header_refs,
+    );
+    profit_and_loss_rows(&mut r, company, &amounts, n);
+    r
+}
+
+/// Profit & Loss with a column per customer that has non-zero P&L activity
+/// in `[from, to]`, then No Customer and Total.
+pub fn profit_and_loss_by_customer(company: &Company, from: Date, to: Date) -> Report {
+    let entries: Vec<_> = company
+        .ledger_entries()
+        .into_iter()
+        .filter(|e| {
+            e.date >= from
+                && e.date <= to
+                && company
+                    .account(e.posting.account)
+                    .is_some_and(|a| !a.kind.is_balance_sheet())
+        })
+        .collect();
+    let mut per_cust_acct: BTreeMap<(CustomerId, AccountId), Money> = BTreeMap::new();
+    for e in &entries {
+        if let Some(Party::Customer(cid)) = e.posting.party {
+            let slot = per_cust_acct
+                .entry((cid, e.posting.account))
+                .or_insert(Money::ZERO);
+            *slot = slot.saturating_add(e.posting.amount);
+        }
+    }
+    let mut used: Vec<&Customer> = company
+        .customers
+        .iter()
+        .filter(|c| {
+            per_cust_acct
+                .range((c.id, AccountId(0))..=(c.id, AccountId(u64::MAX)))
+                .any(|(_, m)| !m.is_zero())
+        })
+        .collect();
+    used.sort_by(|a, b| {
+        (a.contact.name.to_lowercase(), a.id).cmp(&(b.contact.name.to_lowercase(), b.id))
+    });
+    let mut headers: Vec<&str> = used.iter().map(|c| c.contact.name.as_str()).collect();
+    headers.push("No Customer");
+    headers.push("Total");
+    let n = headers.len();
+    let no_customer = n - 2;
+    let total_col = n - 1;
+    let mut amounts = Columns::new();
+    for e in &entries {
+        let col = match e.posting.party {
+            Some(Party::Customer(cid)) => {
+                used.iter().position(|u| u.id == cid).unwrap_or(no_customer)
+            }
+            _ => no_customer,
+        };
+        let slot = amounts
+            .entry(e.posting.account)
+            .or_insert_with(|| vec![Money::ZERO; n]);
+        for i in [col, total_col] {
+            if let Some(m) = slot.get_mut(i) {
+                *m = m.saturating_add(e.posting.amount);
+            }
+        }
+    }
+    let mut r = Report::new(
+        "Profit & Loss by Customer",
+        &company.info.name,
+        format!("{from} through {to}"),
+        &headers,
+    );
+    profit_and_loss_rows(&mut r, company, &amounts, n);
+    r
+}
+
+fn percent_of_budget(actual: Money, budget: Money) -> Cell {
+    if budget.is_zero() {
+        return Cell::Empty;
+    }
+    let num = i128::from(actual.cents()) * 1000;
+    let den = i128::from(budget.cents());
+    let neg = (num < 0) ^ (den < 0);
+    let a = num.unsigned_abs();
+    let b = den.unsigned_abs();
+    let tenths = (a + b / 2) / b;
+    let clamped = i64::try_from(tenths).unwrap_or(i64::MAX);
+    let signed = if neg && clamped > 0 {
+        clamped.saturating_neg()
+    } else {
+        clamped
+    };
+    Cell::Percent(signed)
+}
+
+/// Actual vs. monthly budget across `[from, to]`, showing Actual, Budget,
+/// Over Budget (`Actual - Budget`), and `% of Budget`.
+pub fn budget_vs_actual(company: &Company, from: Date, to: Date) -> Report {
+    let mut amounts = Columns::new();
+    for (id, m) in activity(company, Some(from), Some(to)) {
+        amounts.entry(id).or_insert_with(|| vec![Money::ZERO; 2]);
+        if let Some(slot) = amounts.get_mut(&id).and_then(|v| v.get_mut(0)) {
+            *slot = m;
+        }
+    }
+    for (id, nat) in company.budget_for_range(from, to) {
+        let Some(acct) = company.account(id) else {
+            continue;
+        };
+        if acct.kind.is_balance_sheet() {
+            continue;
+        }
+        let raw = natural(acct.kind, nat);
+        amounts.entry(id).or_insert_with(|| vec![Money::ZERO; 2]);
+        if let Some(slot) = amounts.get_mut(&id).and_then(|v| v.get_mut(1)) {
+            *slot = raw;
+        }
+    }
+    let mut r = Report::new(
+        "Budget vs. Actual",
+        &company.info.name,
+        format!("{from} through {to}"),
+        &["Actual", "Budget", "Over Budget", "% of Budget"],
+    );
+    profit_and_loss_rows(&mut r, company, &amounts, 2);
+    for row in &mut r.rows {
+        if let [Cell::Money(actual), Cell::Money(budget)] = row.cells.as_slice() {
+            let actual = *actual;
+            let budget = *budget;
+            row.cells = vec![
+                Cell::Money(actual),
+                Cell::Money(budget),
+                Cell::Money(actual.saturating_sub(budget)),
+                percent_of_budget(actual, budget),
+            ];
+        }
+    }
     r
 }
 

@@ -14,6 +14,14 @@ pub enum Cell {
     Empty,
     Text(String),
     Money(Money),
+    /// Percentage in exact tenths of a percent (e.g. `1205` = `120.5%`).
+    Percent(i64),
+}
+
+fn format_percent(tenths: i64) -> String {
+    let sign = if tenths < 0 { "-" } else { "" };
+    let abs = tenths.unsigned_abs();
+    format!("{sign}{}.{}%", abs / 10, abs % 10)
 }
 
 impl Cell {
@@ -22,6 +30,7 @@ impl Cell {
             Self::Empty => String::new(),
             Self::Text(s) => s.clone(),
             Self::Money(m) => m.to_string(),
+            Self::Percent(tenths) => format_percent(*tenths),
         }
     }
 
@@ -30,6 +39,7 @@ impl Cell {
             Self::Empty => String::new(),
             Self::Text(s) => s.clone(),
             Self::Money(m) => m.to_plain_string(),
+            Self::Percent(tenths) => format_percent(*tenths),
         }
     }
 }

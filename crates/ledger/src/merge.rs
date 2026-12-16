@@ -264,6 +264,7 @@ impl Company {
                 a.parent = Some(into);
             }
         }
+        self.merge_account_budgets(from, into);
         self.accounts.retain(|a| a.id != from);
         Ok(())
     }
@@ -534,5 +535,21 @@ mod tests {
         let rent = acct(&c, "Rent");
         c.merge_accounts(utilities, rent).unwrap();
         assert_eq!(c.account(electric).unwrap().parent, Some(rent));
+    }
+
+    #[test]
+    fn merging_accounts_sums_their_budgets() {
+        let mut c = Company::with_default_accounts("Merge Budget Co");
+        let supplies = acct(&c, "Office Supplies");
+        let postage = c
+            .add_account("6210", "Postage", AccountType::Expense, "")
+            .unwrap();
+        c.set_budget_account(2026, 1, supplies, [Money::from_dollars(100); 12])
+            .unwrap();
+        c.set_budget_account(2026, 1, postage, [Money::from_dollars(40); 12])
+            .unwrap();
+        c.merge_accounts(postage, supplies).unwrap();
+        assert_eq!(c.budget_amount(supplies, 2026, 3), Money::from_dollars(140));
+        assert_eq!(c.budget_amount(postage, 2026, 3), Money::ZERO);
     }
 }

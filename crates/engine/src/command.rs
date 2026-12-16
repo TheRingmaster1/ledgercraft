@@ -1,11 +1,15 @@
 use ledgercraft_core::{Date, Money};
 use ledgercraft_ledger::{
-    AccountId, AccountType, Address, Company, Contact, CustomerId, CustomerTax, FeedEntry,
-    ImportedTax, ItemId, ItemSpec, LedgerResult, OpeningBalances, RecurringId, RecurringSpec,
-    TaxComponentId, TaxGroupId, TaxRate, TxnBody, TxnClassId, TxnId, TxnTemplate, VatCodeId,
-    VatDefault, VatKind, VatSettings, VatSetup, VendorId,
+    AccountId, AccountType, Address, BudgetLine, Company, Contact, CustomerId, CustomerTax,
+    FeedEntry, ImportedTax, ItemId, ItemSpec, LedgerResult, OpeningBalances, RecurringId,
+    RecurringSpec, TaxComponentId, TaxGroupId, TaxRate, TxnBody, TxnClassId, TxnId, TxnTemplate,
+    VatCodeId, VatDefault, VatKind, VatSettings, VatSetup, VendorId,
 };
 use serde::{Deserialize, Serialize};
+
+fn january() -> u32 {
+    1
+}
 
 /// A change to the books. Serialized as JSON with a `"command"` tag, e.g.
 /// `{"command":"account.create","number":"6700","name":"Postage","kind":"expense"}`.
@@ -328,6 +332,30 @@ pub enum Command {
         #[serde(default)]
         customer: Option<CustomerId>,
     },
+    /// Sets all monthly budgets for the 12-month period starting at `(year, start_month)`.
+    #[serde(rename = "budget.set")]
+    BudgetSet {
+        year: i32,
+        #[serde(default = "january")]
+        start_month: u32,
+        lines: Vec<BudgetLine>,
+    },
+    /// Sets one account's monthly budget for the 12-month period starting at `(year, start_month)`.
+    #[serde(rename = "budget.setAccount")]
+    BudgetSetAccount {
+        year: i32,
+        #[serde(default = "january")]
+        start_month: u32,
+        account: AccountId,
+        months: [Money; 12],
+    },
+    /// Clears all budgeted amounts for the 12-month period starting at `(year, start_month)`.
+    #[serde(rename = "budget.clear")]
+    BudgetClear {
+        year: i32,
+        #[serde(default = "january")]
+        start_month: u32,
+    },
 }
 
 /// One row of the command catalog shown by `ledgercraft-cli commands`.
@@ -402,6 +430,9 @@ pub const CATALOG: &[CommandInfo] = &[
     CommandInfo { id: "item.setTaxable", summary: "Mark an item taxable or not. {id, taxable}" },
     CommandInfo { id: "tax.import", summary: "Add or update sales taxes read from a state rate file (matched by code) and group them. {taxes:[{code, name, agency?, rates:[{from, rate}]}], group, on, customer?}" },
     CommandInfo { id: "tax.markChecked", summary: "Record that the sales tax rates were checked on a date (stops the quarterly reminder). {on}" },
+    CommandInfo { id: "budget.set", summary: "Replace monthly budgets for a 12-month period (natural sign, in cents). {year, start_month?, lines:[{account, months:[12 cents]}]}" },
+    CommandInfo { id: "budget.setAccount", summary: "Set one account's monthly budget for a 12-month period. {year, start_month?, account, months:[12 cents]}" },
+    CommandInfo { id: "budget.clear", summary: "Clear all budgeted amounts for a 12-month period. {year, start_month?}" },
 ];
 
 impl Command {
@@ -472,6 +503,9 @@ impl Command {
             Self::ItemSetTaxable { .. } => "item.setTaxable",
             Self::TaxMarkChecked { .. } => "tax.markChecked",
             Self::TaxImport { .. } => "tax.import",
+            Self::BudgetSet { .. } => "budget.set",
+            Self::BudgetSetAccount { .. } => "budget.setAccount",
+            Self::BudgetClear { .. } => "budget.clear",
         }
     }
 
@@ -547,6 +581,9 @@ impl Command {
             Self::TaxMarkChecked { .. } => "Sales Tax Rates Checked".into(),
             Self::TaxImport { customer: None, .. } => "Import Sales Tax Rates".into(),
             Self::TaxImport { .. } => "Find Tax Group".into(),
+            Self::BudgetSet { year, .. } => format!("Budget {year}"),
+            Self::BudgetSetAccount { year, .. } => format!("Account Budget {year}"),
+            Self::BudgetClear { year, .. } => format!("Clear Budget {year}"),
         }
     }
 
@@ -950,6 +987,27 @@ impl Command {
                     c.set_customer_tax(id, tax)?;
                 }
                 Some(group.to_string())
+            }
+            Self::BudgetSet {
+                year,
+                start_month,
+                lines,
+            } => {
+                c.set_budget_period(year, start_month, lines)?;
+                None
+            }
+            Self::BudgetSetAccount {
+                year,
+                start_month,
+                account,
+                months,
+            } => {
+                c.set_budget_account(year, start_month, account, months)?;
+                None
+            }
+            Self::BudgetClear { year, start_month } => {
+                c.clear_budget_period(year, start_month)?;
+                None
             }
         })
     }

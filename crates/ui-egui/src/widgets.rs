@@ -286,6 +286,15 @@ fn report_grid(ui: &mut Ui, r: &Report, out: &mut Vec<Action>) -> f32 {
                 for i in 0..r.columns.len() {
                     match row.cells.get(i) {
                         Some(Cell::Money(m)) => money_label(ui, *m, strong),
+                        Some(c @ Cell::Percent(_)) => {
+                            let mut text = RichText::new(c.text());
+                            if strong {
+                                text = text.strong();
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(text);
+                            });
+                        }
                         Some(Cell::Text(t)) => match row.txn {
                             Some(txn) => {
                                 txn_cell(ui, RichText::new(t.as_str()), txn, out);

@@ -14,11 +14,12 @@
 
 use ledgercraft_core::{Date, Money, Qty};
 use ledgercraft_ledger::{
-    tax_payment_memo, AccountId, AccountLine, AccountType, Address, Applied, BankRule, Bill, Check,
-    Company, Contact, CreditMemo, CustomerId, CustomerTax, Deposit, Frequency, Invoice, InvoiceTax,
-    ItemId, ItemKind, ItemSpec, JournalEntry, JournalLine, LedgerError, LedgerResult, Logo, Party,
-    PayBill, ReceivePayment, RecurringMode, RecurringSpec, Refund, SalesLine, SalesReceipt,
-    TaxGroupId, TaxRate, TxnBody, TxnClassId, TxnId, TxnTemplate, VendorId,
+    tax_payment_memo, AccountId, AccountLine, AccountType, Address, Applied, BankRule, Bill,
+    BudgetLine, Check, Company, Contact, CreditMemo, CustomerId, CustomerTax, Deposit, Frequency,
+    Invoice, InvoiceTax, ItemId, ItemKind, ItemSpec, JournalEntry, JournalLine, LedgerError,
+    LedgerResult, Logo, Party, PayBill, ReceivePayment, RecurringMode, RecurringSpec, Refund,
+    SalesLine, SalesReceipt, TaxGroupId, TaxRate, TxnBody, TxnClassId, TxnId, TxnTemplate,
+    VendorId,
 };
 
 fn d(y: i32, m: u32, day: u32) -> LedgerResult<Date> {
@@ -806,7 +807,78 @@ pub fn sample_company() -> LedgerResult<Company> {
     )?;
     classes(&mut c)?;
     recurring_transactions(&mut c)?;
+    budgets(&mut c)?;
     Ok(c)
+}
+
+/// Monthly budget for 2026 so Lists > Budgets and Budget vs. Actual show
+/// realistic figures right away.
+fn budgets(c: &mut Company) -> LedgerResult<()> {
+    let monthly = |account, amount| BudgetLine {
+        account,
+        months: [amount; 12],
+    };
+    let sales = acct(c, "Sales")?;
+    let service = acct(c, "Service Income")?;
+    let cogs = acct(c, "Cost of Goods Sold")?;
+    let rent = acct(c, "Rent")?;
+    let utilities = acct(c, "Utilities")?;
+    let supplies = acct(c, "Office Supplies")?;
+    let software = acct(c, "Software and Subscriptions")?;
+    let advertising = acct(c, "Advertising and Marketing")?;
+    let depreciation = acct(c, "Depreciation Expense")?;
+    let interest_expense = acct(c, "Interest Expense")?;
+    let interest_income = acct(c, "Interest Income")?;
+    c.set_budget_period(
+        2026,
+        1,
+        vec![
+            BudgetLine {
+                account: sales,
+                months: [
+                    dollars(5_000),
+                    dollars(5_000),
+                    dollars(5_000),
+                    dollars(6_500),
+                    dollars(6_500),
+                    dollars(6_500),
+                    dollars(7_000),
+                    dollars(7_000),
+                    dollars(7_000),
+                    dollars(6_000),
+                    dollars(6_000),
+                    dollars(6_000),
+                ],
+            },
+            monthly(service, dollars(1_200)),
+            monthly(cogs, dollars(2_200)),
+            monthly(rent, dollars(1_800)),
+            monthly(utilities, dollars(420)),
+            monthly(supplies, dollars(200)),
+            monthly(software, dollars(60)),
+            monthly(advertising, dollars(300)),
+            BudgetLine {
+                account: depreciation,
+                months: [
+                    Money::ZERO,
+                    Money::ZERO,
+                    dollars(825),
+                    Money::ZERO,
+                    Money::ZERO,
+                    dollars(825),
+                    Money::ZERO,
+                    Money::ZERO,
+                    dollars(825),
+                    Money::ZERO,
+                    Money::ZERO,
+                    dollars(825),
+                ],
+            },
+            monthly(interest_expense, dollars(75)),
+            monthly(interest_income, dollars(4)),
+        ],
+    )?;
+    Ok(())
 }
 
 /// Recurring transactions: the rent check entered automatically on the

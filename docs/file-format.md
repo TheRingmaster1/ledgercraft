@@ -63,6 +63,10 @@ A company file is UTF-8 JSON:
   business): id, `name` and `active`. A transaction's `class` is the id of
   the class it belongs to. Both are left out when there are none, so older
   files open unchanged.
+* `budgets` holds monthly account targets, keyed by calendar `year`, with
+  `lines` of `{account, months}` (twelve amounts in cents in the account's
+  natural sign, January first). Left out when empty, so older files open
+  unchanged.
 * `closing`, when the books are closed: `date` (transactions dated then or
   before are locked) and, if set, `password`: a one-way Argon2id check value
   (`argon2id$memory$passes$lanes$salt$hash`), never the password itself.

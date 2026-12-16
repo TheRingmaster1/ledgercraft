@@ -166,7 +166,7 @@ support and offered to test it. See docs/vat.md.
 
 * Inventory (average cost), purchase orders, estimates → invoices
 * ~~Recurring transactions and reminders~~ (done)
-* Budgets; P&L by customer, by month (P&L by class done in M2.8)
+* ~~Budgets; P&L by customer, by month~~ (done: P&L by class in M2.8; P&L by Month, P&L by Customer, Lists > Budgets and Budget vs. Actual)
 * IIF export; QuickBooks Online CSV export import (IIF/CSV list import done in 0.2)
 * Multi-currency transactions and exchange rates (display currency done in 0.2;
   the currency moves into each company file with the VAT work above)

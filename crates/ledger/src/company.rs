@@ -107,6 +107,9 @@ pub struct Company {
     /// Manual adjustments included on the VAT return for their period.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vat_adjustments: Vec<crate::VatAdjustment>,
+    /// Monthly account budgets keyed by calendar year.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub budgets: Vec<crate::Budget>,
     #[serde(default)]
     next_id: u64,
 }
@@ -144,6 +147,7 @@ impl Company {
             vat: None,
             vat_codes: Vec::new(),
             vat_adjustments: Vec::new(),
+            budgets: Vec::new(),
             next_id: 0,
         }
     }

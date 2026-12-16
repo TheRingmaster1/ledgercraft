@@ -56,13 +56,13 @@ fn build(r: &Report, money_fmt: &str) -> Result<Vec<u8>, XlsxError> {
         &Format::new().set_font_color(Color::RGB(MUTED)),
     )?;
 
-    // Column headers. Money columns are right-aligned to sit over their numbers.
+    // Column headers. Numeric columns are right-aligned to sit over their numbers.
     let header = Format::new()
         .set_bold()
         .set_border_bottom(FormatBorder::Thin);
     ws.write_string_with_format(HEADER_ROW, 0, &r.label_header, &header)?;
     for (i, name) in r.columns.iter().enumerate() {
-        let fmt = if is_money_column(r, i) {
+        let fmt = if is_numeric_column(r, i) {
             header.clone().set_align(FormatAlign::Right)
         } else {
             header.clone()
@@ -124,17 +124,16 @@ fn write_row(
     if line.kind == RowKind::Section {
         return Ok(());
     }
-    let mut money = Format::new().set_num_format(money_fmt);
-    match line.kind {
-        RowKind::Subtotal => money = money.set_bold().set_border_top(FormatBorder::Thin),
-        RowKind::Total => {
-            money = money
-                .set_bold()
-                .set_border_top(FormatBorder::Thin)
-                .set_border_bottom(FormatBorder::Double)
-        }
-        RowKind::Detail | RowKind::Section => {}
-    }
+    let style_totals = |fmt: Format| match line.kind {
+        RowKind::Subtotal => fmt.set_bold().set_border_top(FormatBorder::Thin),
+        RowKind::Total => fmt
+            .set_bold()
+            .set_border_top(FormatBorder::Thin)
+            .set_border_bottom(FormatBorder::Double),
+        RowKind::Detail | RowKind::Section => fmt,
+    };
+    let money = style_totals(Format::new().set_num_format(money_fmt));
+    let percent = style_totals(Format::new().set_num_format("0.0%"));
     for i in 0..columns {
         let c = col(i + 1);
         match line.cells.get(i) {
@@ -142,6 +141,10 @@ fn write_row(
                 // Cents to a decimal number; exact for any realistic amount.
                 let value = m.cents() as f64 / 100.0;
                 ws.write_number_with_format(row, c, value, &money)?;
+            }
+            Some(Cell::Percent(tenths)) => {
+                let value = *tenths as f64 / 1000.0;
+                ws.write_number_with_format(row, c, value, &percent)?;
             }
             Some(Cell::Text(t)) => {
                 ws.write_string(row, c, t)?;
@@ -156,11 +159,11 @@ fn write_row(
     Ok(())
 }
 
-/// True when a column holds money in any row.
-fn is_money_column(r: &Report, i: usize) -> bool {
+/// True when a column holds money or percentages in any row.
+fn is_numeric_column(r: &Report, i: usize) -> bool {
     r.rows
         .iter()
-        .any(|l| matches!(l.cells.get(i), Some(Cell::Money(_))))
+        .any(|l| matches!(l.cells.get(i), Some(Cell::Money(_) | Cell::Percent(_))))
 }
 
 /// Excel sheet names: at most 31 characters, none of `[]:*?/\`.
@@ -229,5 +232,30 @@ mod tests {
         assert_eq!(money_format(""), "#,##0.00;[Red]-#,##0.00");
         // An .xlsx file is a zip archive.
         assert_eq!(bytes.get(0..2), Some(&b"PK"[..]));
+    }
+
+    #[test]
+    fn builds_a_workbook_with_percent_cells() {
+        let mut r = Report::new(
+            "Budget vs. Actual",
+            "Test Co",
+            "2026".into(),
+            &["Actual", "Budget", "Over Budget", "% of Budget"],
+        );
+        r.line(
+            RowKind::Total,
+            "Net Income",
+            0,
+            vec![
+                Cell::Money(ledgercraft_core::Money::from_dollars(120)),
+                Cell::Money(ledgercraft_core::Money::from_dollars(100)),
+                Cell::Money(ledgercraft_core::Money::from_dollars(20)),
+                Cell::Percent(1200),
+            ],
+            None,
+        );
+        let bytes = r.to_xlsx("$").unwrap();
+        assert_eq!(bytes.get(0..2), Some(&b"PK"[..]));
+        assert!(is_numeric_column(&r, 3));
     }
 }

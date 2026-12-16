@@ -7,6 +7,7 @@
 mod app;
 mod assoc;
 mod bankimport;
+mod budget;
 mod closing;
 mod company_info;
 mod currency;
@@ -49,6 +50,7 @@ pub(crate) enum Page {
     BankImport,
     SalesTax,
     Classes,
+    Budgets,
     Recurring,
     OpeningBalances,
     Form(FormKind),
@@ -105,6 +107,7 @@ pub(crate) enum Reset {
     EditedAccount,
     NewClass,
     EditedClass,
+    Budget,
     EditedRecurring,
     OpeningBalances,
     NewVatCode,
@@ -143,6 +146,8 @@ pub(crate) enum Action {
     Open(TxnId),
     /// Open the VAT return for a period.
     VatReturn(ledgercraft_core::Date, ledgercraft_core::Date),
+    /// Open Budget vs. Actual for a period.
+    BudgetReport(ledgercraft_core::Date, ledgercraft_core::Date),
     /// Make Recurring… on a form: what it would record (a `txn.post`).
     MakeRecurring(FormKind, Box<Command>),
     /// Open a recurring transaction's next occurrence in its form, to check

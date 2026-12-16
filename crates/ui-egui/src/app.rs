@@ -6,6 +6,7 @@ use ledgercraft_file::FileError;
 use ledgercraft_ledger::{CustomerId, RecurringId, TxnId};
 
 use crate::bankimport::{self, ImportState};
+use crate::budget::{self, BudgetState};
 use crate::closing::{self, ClosingForm, ClosingOutcome};
 use crate::company_info::{self, CompanyInfoForm, CompanyInfoOutcome};
 use crate::dialogs::{self, Folder};
@@ -92,6 +93,7 @@ pub struct LedgerApp {
     page: Page,
     forms: Forms,
     lists: ListState,
+    budget: BudgetState,
     reports: ReportState,
     reconcile: ReconcileState,
     bank_import: ImportState,
@@ -228,6 +230,7 @@ impl LedgerApp {
             page: Page::Home,
             forms: Forms::default(),
             lists: ListState::default(),
+            budget: BudgetState::default(),
             reports: ReportState::default(),
             reconcile: ReconcileState::default(),
             bank_import: ImportState::default(),
@@ -541,6 +544,7 @@ impl LedgerApp {
         }
         self.forms = Forms::default();
         self.lists = ListState::default();
+        self.budget = BudgetState::default();
         self.reconcile = ReconcileState::default();
         self.bank_import = ImportState::default();
         self.company_info = None;
@@ -566,6 +570,7 @@ impl LedgerApp {
         self.password = None;
         self.forms = Forms::default();
         self.lists = ListState::default();
+        self.budget = BudgetState::default();
         self.reconcile = ReconcileState::default();
         self.bank_import = ImportState::default();
         self.company_info = None;
@@ -778,6 +783,12 @@ impl LedgerApp {
                 self.reports.to = to.to_string();
                 self.page = Page::Reports;
             }
+            Action::BudgetReport(from, to) => {
+                self.reports.kind = ledgercraft_reports::ReportKind::BudgetVsActual;
+                self.reports.from = from.to_string();
+                self.reports.to = to.to_string();
+                self.page = Page::Reports;
+            }
             Action::SstFilesUsed {
                 state,
                 rates,
@@ -832,6 +843,9 @@ impl LedgerApp {
                 self.lists.reset(reset);
                 self.sales_tax.reset(reset);
                 self.recurring.reset(reset);
+                if reset == Reset::Budget {
+                    self.budget.force_reload();
+                }
                 if reset == Reset::OpeningBalances {
                     self.opening = OpeningState::for_company(session.company());
                 }
@@ -1522,6 +1536,7 @@ impl LedgerApp {
                             ("Vendors", Page::Vendors),
                             ("Products and Services", Page::Items),
                             ("Classes", Page::Classes),
+                            ("Budgets", Page::Budgets),
                             ("Recurring Transactions", Page::Recurring),
                             (tax.as_str(), Page::SalesTax),
                         ] {
@@ -2285,6 +2300,7 @@ impl eframe::App for LedgerApp {
                 Page::BankImport => {
                     bankimport::page(ui, company, &mut self.bank_import, &mut actions)
                 }
+                Page::Budgets => budget::page(ui, company, &mut self.budget, &mut actions),
                 _ => {
                     if let (Page::Form(kind), Some((holding, id))) = (page, self.entering) {
                         if kind == holding && recurring::entering_banner(ui, company, id) {

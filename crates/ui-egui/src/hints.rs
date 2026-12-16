@@ -90,6 +90,10 @@ impl Page {
                 "Departments, locations or lines of business to tag transactions with, for \
                  Profit & Loss by Class."
             }
+            Self::Budgets => {
+                "Plan monthly income and expenses for a year, to compare against your books in \
+                 Budget vs. Actual."
+            }
             Self::Form(kind) => kind.hint(),
         }
     }

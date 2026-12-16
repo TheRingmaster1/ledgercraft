@@ -342,6 +342,7 @@ impl ListState {
             Reset::NewClass => self.new_class.clear(),
             Reset::EditedClass => self.editing_class = None,
             Reset::Nothing
+            | Reset::Budget
             | Reset::EditedRecurring
             | Reset::OpeningBalances
             | Reset::NewVatCode
@@ -1981,7 +1982,23 @@ pub(crate) fn reports(ui: &mut Ui, c: &Company, s: &mut ReportState, out: &mut V
                 csv: report.to_csv(),
             });
         }
+        if s.kind == ReportKind::BudgetVsActual
+            && ui
+                .button("Edit Budgets")
+                .on_hover_text("Open Lists > Budgets to enter or change monthly targets")
+                .clicked()
+        {
+            out.push(Action::Go(Page::Budgets));
+        }
     });
+    if s.kind == ReportKind::BudgetVsActual && c.budgets.is_empty() {
+        ui.label(
+            RichText::new(
+                "No budget has been entered yet. Click Edit Budgets to plan monthly targets.",
+            )
+            .color(theme::muted()),
+        );
+    }
 
     ui.separator();
     widgets::report_view(ui, &report, out, true);
@@ -2064,5 +2081,24 @@ mod tests {
             items(ui, &vc, &mut vs, &mut out);
         });
         assert!(out.is_empty());
+    }
+
+    #[test]
+    fn every_report_draws_on_the_sample_company() {
+        let c = ledgercraft_engine::sample_company().unwrap();
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        for kind in ReportKind::ALL {
+            let mut s = ReportState {
+                kind,
+                from: "2026-01-01".into(),
+                to: "2026-10-31".into(),
+            };
+            let mut out = Vec::new();
+            crate::theme::test_frame(&ctx, |ui| {
+                reports(ui, &c, &mut s, &mut out);
+            });
+            assert!(out.is_empty(), "{kind:?} emitted unexpected action");
+        }
     }
 }
