@@ -17,6 +17,7 @@ mod ids;
 mod item;
 mod merge;
 mod opening;
+mod orders;
 mod party;
 mod print;
 mod reconcile;
@@ -42,6 +43,10 @@ pub use item::{Item, ItemKind, ItemSpec};
 pub use opening::{
     takes_opening_balance, OpeningBalances, OPENING_BALANCE_EQUITY, OPENING_BALANCE_MEMO,
 };
+pub use orders::{
+    Estimate, EstimateId, EstimateSpec, EstimateStatus, PoLine, PurchaseOrder, PurchaseOrderId,
+    PurchaseOrderSpec, PurchaseOrderStatus,
+};
 pub use party::{Address, Contact, Customer, Party, Vendor};
 pub use print::{base64_decode, base64_encode, Logo, PdfTemplate, PrintStyle, LOGO_MAX_BYTES};
 pub use reconcile::{ReconcileItem, Reconciliation};
@@ -56,6 +61,7 @@ pub use template::{default_chart_of_accounts, AccountTemplate};
 pub use txn::{
     AccountLine, Applied, Bill, Check, CreditMemo, Deposit, Invoice, JournalEntry, JournalLine,
     PayBill, Posting, ReceivePayment, Refund, Sale, SalesLine, SalesReceipt, Transaction, TxnBody,
+    VendorCredit,
 };
 pub use vat::{
     is_us_country, vat_on, NewVatCode, VatActivity, VatAdjustment, VatCode, VatDefault, VatDetail,

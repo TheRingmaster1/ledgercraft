@@ -229,7 +229,9 @@ impl Session {
             Command::TxnPost { date, .. }
             | Command::RecurringEnter { date, .. }
             | Command::CompanyOpeningBalances { date, .. }
-            | Command::VatAddAdjustment { date, .. } => vec![*date],
+            | Command::VatAddAdjustment { date, .. }
+            | Command::EstimateConvertToInvoice { date, .. }
+            | Command::PoConvertToBill { date, .. } => vec![*date],
             Command::VatRemoveAdjustment { id } => self
                 .company
                 .vat_adjustment(*id)
@@ -316,6 +318,16 @@ impl Session {
             }
             parts.join(" · ")
         };
+        let cust_name = |id| {
+            self.company
+                .customer(id)
+                .map_or_else(|| id.to_string(), |c| c.contact.name.clone())
+        };
+        let vend_name = |id| {
+            self.company
+                .vendor(id)
+                .map_or_else(|| id.to_string(), |v| v.contact.name.clone())
+        };
         match cmd {
             Command::TxnPost {
                 date, number, body, ..
@@ -399,6 +411,60 @@ impl Session {
                 format!("{year} · {} · {total}", self.company.account_name(*account))
             }
             Command::BudgetClear { year, .. } => format!("{year}"),
+            Command::EstimateCreate { spec } | Command::EstimateUpdate { spec, .. } => {
+                let num = spec.number.trim();
+                let label = if num.is_empty() { "auto" } else { num };
+                format!("{} · #{label} · {}", spec.date, cust_name(spec.customer))
+            }
+            Command::EstimateSetStatus { id, status } => self
+                .company
+                .estimate(*id)
+                .map(|e| {
+                    format!(
+                        "{} · {} -> {}",
+                        e.number,
+                        cust_name(e.customer),
+                        status.label()
+                    )
+                })
+                .unwrap_or_else(|| format!("{id} -> {}", status.label())),
+            Command::EstimateDelete { id } => self
+                .company
+                .estimate(*id)
+                .map(|e| format!("{} · {}", e.number, cust_name(e.customer)))
+                .unwrap_or_else(|| id.to_string()),
+            Command::EstimateConvertToInvoice { id, date, .. } => self
+                .company
+                .estimate(*id)
+                .map(|e| format!("{} · {} · {date}", e.number, cust_name(e.customer)))
+                .unwrap_or_else(|| format!("{id} · {date}")),
+            Command::PoCreate { spec } | Command::PoUpdate { spec, .. } => {
+                let num = spec.number.trim();
+                let label = if num.is_empty() { "auto" } else { num };
+                format!("{} · #{label} · {}", spec.date, vend_name(spec.vendor))
+            }
+            Command::PoSetStatus { id, status } => self
+                .company
+                .purchase_order(*id)
+                .map(|p| {
+                    format!(
+                        "{} · {} -> {}",
+                        p.number,
+                        vend_name(p.vendor),
+                        status.label()
+                    )
+                })
+                .unwrap_or_else(|| format!("{id} -> {}", status.label())),
+            Command::PoDelete { id } => self
+                .company
+                .purchase_order(*id)
+                .map(|p| format!("{} · {}", p.number, vend_name(p.vendor)))
+                .unwrap_or_else(|| id.to_string()),
+            Command::PoConvertToBill { id, date, .. } => self
+                .company
+                .purchase_order(*id)
+                .map(|p| format!("{} · {} · {date}", p.number, vend_name(p.vendor)))
+                .unwrap_or_else(|| format!("{id} · {date}")),
             _ => String::new(),
         }
     }
@@ -1244,6 +1310,8 @@ mod tests {
             .any(|t| matches!(t.body.party(), Some(Party::Vendor(_)))
                 && matches!(t.body, TxnBody::PayBill(_))));
         assert!(!c.budgets.is_empty());
+        assert!(!c.estimates.is_empty());
+        assert!(!c.purchase_orders.is_empty());
     }
 
     /// Open invoices (or bills) on `as_of`, by how late: current, 1-30,
@@ -1447,6 +1515,215 @@ mod tests {
         assert_eq!(
             s.company().budget_amount(sales, 2026, 1),
             Money::from_dollars(5000)
+        );
+    }
+
+    #[test]
+    fn estimate_po_and_vendor_credit_commands_support_undo_and_closing_date() {
+        use ledgercraft_core::{Money, Qty};
+        use ledgercraft_ledger::{
+            AccountLine, AccountType, Applied, Contact, EstimateSpec, EstimateStatus, PoLine,
+            PurchaseOrderSpec, PurchaseOrderStatus, SalesLine, TxnBody, VendorCredit,
+        };
+        let d = |s: &str| Date::parse(s).unwrap();
+        let mut s = Session::new(Company::with_default_accounts("Orders Engine Co"));
+        let sales = s.company().account_by_name("Sales").unwrap().id;
+        let supplies = s.company().account_by_name("Office Supplies").unwrap().id;
+        let ap = s
+            .company()
+            .first_account_of(AccountType::AccountsPayable)
+            .unwrap();
+        s.execute(Command::CustomerCreate {
+            contact: Contact {
+                name: "Cafe".into(),
+                terms_days: 30,
+                ..Contact::default()
+            },
+        })
+        .unwrap();
+        let cust = s.company().customers[0].id;
+        s.execute(Command::VendorCreate {
+            contact: Contact {
+                name: "Mill".into(),
+                terms_days: 15,
+                ..Contact::default()
+            },
+        })
+        .unwrap();
+        let vend = s.company().vendors[0].id;
+
+        s.execute(Command::CompanySetClosing {
+            date: Some(d("2026-03-31")),
+            password: None,
+            keep_password: false,
+        })
+        .unwrap();
+
+        // Create Estimate & PO via commands (non-posting, succeeds even with March date).
+        s.execute(Command::EstimateCreate {
+            spec: EstimateSpec {
+                date: d("2026-03-15"),
+                expiration_date: Some(d("2026-04-30")),
+                number: String::new(),
+                customer: cust,
+                ship_to: None,
+                lines: vec![SalesLine {
+                    item: None,
+                    description: "Table".into(),
+                    qty: Qty::ONE,
+                    rate: Money::from_dollars(1500),
+                    account: sales,
+                    taxable: false,
+                }],
+                tax: None,
+                vat: None,
+                memo: "Custom order".into(),
+                class: None,
+            },
+        })
+        .unwrap();
+        let est_id = s.company().estimates[0].id;
+        s.execute(Command::EstimateSetStatus {
+            id: est_id,
+            status: EstimateStatus::Accepted,
+        })
+        .unwrap();
+
+        s.execute(Command::PoCreate {
+            spec: PurchaseOrderSpec {
+                date: d("2026-03-20"),
+                expected_date: Some(d("2026-04-05")),
+                number: String::new(),
+                vendor: vend,
+                ship_to: None,
+                lines: vec![PoLine {
+                    item: None,
+                    account: supplies,
+                    description: "Hardware".into(),
+                    qty: Qty::from_whole(2),
+                    rate: Money::from_dollars(125),
+                }],
+                vat: None,
+                memo: String::new(),
+                class: None,
+            },
+        })
+        .unwrap();
+        let po_id = s.company().purchase_orders[0].id;
+
+        // Converting onto a closed date is blocked.
+        assert!(matches!(
+            s.execute(Command::EstimateConvertToInvoice {
+                id: est_id,
+                date: d("2026-03-25"),
+                due_date: None,
+                number: String::new(),
+            }),
+            Err(EngineError::Closed(_))
+        ));
+        assert!(matches!(
+            s.execute(Command::PoConvertToBill {
+                id: po_id,
+                date: d("2026-03-25"),
+                due_date: None,
+                number: String::new(),
+            }),
+            Err(EngineError::Closed(_))
+        ));
+
+        // Converting after closing date succeeds and sets links.
+        let inv_out = s
+            .execute(Command::EstimateConvertToInvoice {
+                id: est_id,
+                date: d("2026-04-10"),
+                due_date: None,
+                number: String::new(),
+            })
+            .unwrap();
+        assert_eq!(inv_out.command, "estimate.convertToInvoice");
+        assert_eq!(
+            s.company().estimate(est_id).unwrap().status,
+            EstimateStatus::Invoiced
+        );
+        assert_eq!(
+            s.company().customer_balance(cust),
+            Money::from_dollars(1500)
+        );
+
+        let bill_out = s
+            .execute(Command::PoConvertToBill {
+                id: po_id,
+                date: d("2026-04-11"),
+                due_date: None,
+                number: "MILL-4".into(),
+            })
+            .unwrap();
+        assert_eq!(bill_out.command, "po.convertToBill");
+        let po = s.company().purchase_order(po_id).unwrap();
+        assert_eq!(po.status, PurchaseOrderStatus::Billed);
+        let bill_id = po.converted_to.unwrap();
+        assert_eq!(s.company().vendor_balance(vend), Money::from_dollars(250));
+
+        // Vendor Credit via JSON txn.post applied to the created bill.
+        let vc_json = serde_json::json!({
+            "command": "txn.post",
+            "date": "2026-04-12",
+            "number": "VC-1",
+            "memo": "Short shipment",
+            "body": TxnBody::VendorCredit(VendorCredit {
+                vendor: vend,
+                ap_account: ap,
+                lines: vec![AccountLine {
+                    account: supplies,
+                    description: "Damaged batch".into(),
+                    amount: Money::from_dollars(50),
+                }],
+                applied: vec![Applied {
+                    txn: bill_id,
+                    amount: Money::from_dollars(50),
+                }],
+                vat: None,
+            }),
+        })
+        .to_string();
+        s.execute_json(&vc_json).unwrap();
+        assert_eq!(
+            s.company().open_balance(bill_id, None),
+            Money::from_dollars(200)
+        );
+        assert_eq!(s.company().vendor_balance(vend), Money::from_dollars(200));
+
+        // Single-step Undo rolls back the Vendor Credit, then PoConvertToBill, then EstimateConvertToInvoice.
+        assert_eq!(s.undo().as_deref(), Some("Vendor Credit"));
+        assert_eq!(
+            s.company().open_balance(bill_id, None),
+            Money::from_dollars(250)
+        );
+        assert_eq!(s.undo().as_deref(), Some("Convert Purchase Order to Bill"));
+        assert_eq!(
+            s.company().purchase_order(po_id).unwrap().status,
+            PurchaseOrderStatus::Open
+        );
+        assert!(s
+            .company()
+            .purchase_order(po_id)
+            .unwrap()
+            .converted_to
+            .is_none());
+        assert_eq!(s.company().vendor_balance(vend), Money::ZERO);
+
+        assert_eq!(s.undo().as_deref(), Some("Convert Estimate to Invoice"));
+        assert_eq!(
+            s.company().estimate(est_id).unwrap().status,
+            EstimateStatus::Accepted
+        );
+        assert_eq!(s.company().customer_balance(cust), Money::ZERO);
+
+        // Redo restores Estimate conversion.
+        assert_eq!(s.redo().as_deref(), Some("Convert Estimate to Invoice"));
+        assert_eq!(
+            s.company().estimate(est_id).unwrap().status,
+            EstimateStatus::Invoiced
         );
     }
 }

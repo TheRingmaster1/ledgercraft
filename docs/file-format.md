@@ -97,6 +97,15 @@ A company file is UTF-8 JSON:
   oldest first, with the transactions each one cleared. Files written before
   reconciliation existed have no such field and open with none; adding it did
   not change the version.
+* A `vendor_credit` transaction body stores `vendor`, `ap_account`, account
+  `lines`, bill `applied` entries (`{txn, amount}`), and optional `vat`.
+* `estimates` and `purchase_orders` (left out when empty, so older files open
+  unchanged) store non-posting customer quotes and vendor purchase orders with
+  `id` (`EstimateId` / `PurchaseOrderId`), `date`, `expiration_date` /
+  `expected_date`, `number`, `customer` / `vendor`, optional `ship_to`, `lines`
+  (`SalesLine` or `PoLine` `{item, account, description, qty, rate}`), optional
+  `tax` / `vat`, `memo`, `class`, `status`, and `converted_to` (`TxnId` once
+  converted).
 * `version` increases only on incompatible changes; LedgerCraft refuses files
   from a newer version rather than misreading them.
 * Saves are atomic: the file is written to `NAME.lcbooks.tmp`, flushed, then

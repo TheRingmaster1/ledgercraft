@@ -67,6 +67,11 @@ impl TxnBody {
                 out.extend(b.lines.iter_mut().map(|l| &mut l.account));
                 out.extend(b.vat.as_mut().map(|v| &mut v.account));
             }
+            Self::VendorCredit(vc) => {
+                out.push(&mut vc.ap_account);
+                out.extend(vc.lines.iter_mut().map(|l| &mut l.account));
+                out.extend(vc.vat.as_mut().map(|v| &mut v.account));
+            }
             Self::PayBill(p) => {
                 out.push(&mut p.pay_from);
                 out.push(&mut p.ap_account);
@@ -111,6 +116,7 @@ impl TxnBody {
             Self::ReceivePayment(p) => customers.push(&mut p.customer),
             Self::Refund(r) => customers.push(&mut r.customer),
             Self::Bill(b) => vendors.push(&mut b.vendor),
+            Self::VendorCredit(vc) => vendors.push(&mut vc.vendor),
             Self::PayBill(p) => vendors.push(&mut p.vendor),
             Self::Deposit(_) => {}
         }
@@ -158,6 +164,11 @@ impl Company {
                 }
             }
         }
+        for est in &mut self.estimates {
+            if est.customer == from {
+                est.customer = into;
+            }
+        }
         self.customers.retain(|x| x.id != from);
         Ok(())
     }
@@ -180,6 +191,11 @@ impl Company {
                 }
             }
         }
+        for po in &mut self.purchase_orders {
+            if po.vendor == from {
+                po.vendor = into;
+            }
+        }
         self.vendors.retain(|x| x.id != from);
         Ok(())
     }
@@ -200,6 +216,20 @@ impl Company {
             for id in body.items_mut() {
                 if *id == from {
                     *id = into;
+                }
+            }
+        }
+        for est in &mut self.estimates {
+            for l in &mut est.lines {
+                if l.item == Some(from) {
+                    l.item = Some(into);
+                }
+            }
+        }
+        for po in &mut self.purchase_orders {
+            for l in &mut po.lines {
+                if l.item == Some(from) {
+                    l.item = Some(into);
                 }
             }
         }
@@ -246,6 +276,25 @@ impl Company {
         };
         for body in self.bodies_mut() {
             body.accounts_mut().into_iter().for_each(swap);
+        }
+        for est in &mut self.estimates {
+            for l in &mut est.lines {
+                swap(&mut l.account);
+            }
+            if let Some(t) = &mut est.tax {
+                swap(&mut t.account);
+            }
+            if let Some(v) = &mut est.vat {
+                swap(&mut v.account);
+            }
+        }
+        for po in &mut self.purchase_orders {
+            for l in &mut po.lines {
+                swap(&mut l.account);
+            }
+            if let Some(v) = &mut po.vat {
+                swap(&mut v.account);
+            }
         }
         for item in &mut self.items {
             swap(&mut item.spec.income_account);
@@ -551,5 +600,135 @@ mod tests {
         c.merge_accounts(postage, supplies).unwrap();
         assert_eq!(c.budget_amount(supplies, 2026, 3), Money::from_dollars(140));
         assert_eq!(c.budget_amount(postage, 2026, 3), Money::ZERO);
+    }
+
+    #[test]
+    fn merging_rewrites_estimates_purchase_orders_and_vendor_credits() {
+        use crate::{
+            EstimateSpec, ItemKind, ItemSpec, PoLine, PurchaseOrderSpec, SalesLine, VendorCredit,
+        };
+        use ledgercraft_core::Qty;
+
+        let mut c = Company::with_default_accounts("Merge Orders Co");
+        let sales = acct(&c, "Sales");
+        let other_sales = acct(&c, "Service Income");
+        let supplies = acct(&c, "Office Supplies");
+        let postage = c
+            .add_account("6210", "Postage", AccountType::Expense, "")
+            .unwrap();
+        let ap = acct(&c, "Accounts Payable");
+
+        let who = |name: &str| Contact {
+            name: name.into(),
+            ..Contact::default()
+        };
+        let c_old = c.add_customer(who("Old Cust")).unwrap();
+        let c_new = c.add_customer(who("New Cust")).unwrap();
+        let v_old = c.add_vendor(who("Old Vend")).unwrap();
+        let v_new = c.add_vendor(who("New Vend")).unwrap();
+        let item_old = c
+            .add_item(ItemSpec {
+                name: "Old Item".into(),
+                description: String::new(),
+                kind: ItemKind::Service,
+                rate: Money::from_dollars(50),
+                income_account: sales,
+                taxable: false,
+                vat_default: crate::VatDefault::Company,
+            })
+            .unwrap();
+        let item_new = c
+            .add_item(ItemSpec {
+                name: "New Item".into(),
+                description: String::new(),
+                kind: ItemKind::Service,
+                rate: Money::from_dollars(50),
+                income_account: sales,
+                taxable: false,
+                vat_default: crate::VatDefault::Company,
+            })
+            .unwrap();
+
+        let est_id = c
+            .add_estimate(EstimateSpec {
+                date: d("2026-04-01"),
+                expiration_date: None,
+                number: "E-1".into(),
+                customer: c_old,
+                ship_to: None,
+                lines: vec![SalesLine {
+                    item: Some(item_old),
+                    description: "Quote".into(),
+                    qty: Qty::ONE,
+                    rate: Money::from_dollars(100),
+                    account: sales,
+                    taxable: false,
+                }],
+                tax: None,
+                vat: None,
+                memo: String::new(),
+                class: None,
+            })
+            .unwrap();
+        let po_id = c
+            .add_purchase_order(PurchaseOrderSpec {
+                date: d("2026-04-01"),
+                expected_date: None,
+                number: "P-1".into(),
+                vendor: v_old,
+                ship_to: None,
+                lines: vec![PoLine {
+                    item: Some(item_old),
+                    account: postage,
+                    description: "Order".into(),
+                    qty: Qty::ONE,
+                    rate: Money::from_dollars(75),
+                }],
+                vat: None,
+                memo: String::new(),
+                class: None,
+            })
+            .unwrap();
+        let vc_id = c
+            .post(
+                d("2026-04-02"),
+                "VC-1",
+                "",
+                TxnBody::VendorCredit(VendorCredit {
+                    vendor: v_old,
+                    ap_account: ap,
+                    lines: vec![AccountLine {
+                        account: postage,
+                        description: "Credit".into(),
+                        amount: Money::from_dollars(25),
+                    }],
+                    applied: Vec::new(),
+                    vat: None,
+                }),
+            )
+            .unwrap();
+
+        c.merge_customers(c_old, c_new).unwrap();
+        c.merge_vendors(v_old, v_new).unwrap();
+        c.merge_items(item_old, item_new).unwrap();
+        c.merge_accounts(sales, other_sales).unwrap();
+        c.merge_accounts(postage, supplies).unwrap();
+
+        let est = c.estimate(est_id).unwrap();
+        assert_eq!(est.customer, c_new);
+        assert_eq!(est.lines[0].item, Some(item_new));
+        assert_eq!(est.lines[0].account, other_sales);
+
+        let po = c.purchase_order(po_id).unwrap();
+        assert_eq!(po.vendor, v_new);
+        assert_eq!(po.lines[0].item, Some(item_new));
+        assert_eq!(po.lines[0].account, supplies);
+
+        assert_eq!(c.vendor_balance(v_new), Money::from_dollars(-25));
+        assert_eq!(
+            c.txn(vc_id).unwrap().body.party(),
+            Some(Party::Vendor(v_new))
+        );
+        assert_eq!(c.account_balance(supplies, None), Money::from_dollars(-25));
     }
 }

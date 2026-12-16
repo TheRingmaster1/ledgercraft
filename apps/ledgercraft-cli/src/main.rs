@@ -15,6 +15,8 @@ usage:
   ledgercraft-cli report FILE KIND [--from DATE] [--to DATE] [--basis accrual|cash] [--compare prev-period|prev-year] [--csv]
   ledgercraft-cli accounts FILE
   ledgercraft-cli invoice-pdf FILE NUMBER [--out PDF]
+  ledgercraft-cli estimate-pdf FILE NUMBER [--out PDF]
+  ledgercraft-cli po-pdf FILE NUMBER [--out PDF]
   ledgercraft-cli statement-pdf FILE CUSTOMER [--from DATE] [--to DATE] [--out PDF]
   ledgercraft-cli import-txns FILE SOURCE [SOURCE ...] [--allow-duplicates] [--no-create-names]
   ledgercraft-cli tax-import FILE --rates CSV --boundary CSV --zip ZIP[-PLUS4] [--location CODE] [--date DATE]
@@ -28,6 +30,8 @@ report KIND is one of: pl, pl-by-month, pl-by-customer, pl-by-class, budget-vs-a
 dates are YYYY-MM-DD; --to is also the \"as of\" date
 invoice-pdf saves invoice NUMBER as a PDF (default: \"Invoice NUMBER.pdf\"); a sales
   receipt or credit memo with that number prints when no invoice has it
+estimate-pdf saves estimate NUMBER as a PDF (default: \"Estimate NUMBER.pdf\")
+po-pdf saves purchase order NUMBER as a PDF (default: \"Purchase Order NUMBER.pdf\")
 statement-pdf saves CUSTOMER's (by name) statement as a PDF; the period defaults to
   this month so far
 import-txns brings past transactions in from IIF (TRNS/SPL) or CSV files
@@ -240,6 +244,45 @@ fn run(args: &[String]) -> Result<(), String> {
                 ledgercraft_reports::invoice_pdf(c, invoice.id, currency_symbol(&c.info.currency))?;
             let out = flag_value(rest, "--out").map_or_else(
                 || PathBuf::from(ledgercraft_reports::invoice_pdf_name(c, invoice.id)),
+                PathBuf::from,
+            );
+            std::fs::write(&out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+            println!("{}", out.display());
+            Ok(())
+        }
+        "estimate-pdf" => {
+            let file = rest.first().ok_or("estimate-pdf: which file?")?;
+            let number = rest.get(1).ok_or("estimate-pdf: which estimate number?")?;
+            let session = open(file)?;
+            let c = session.company();
+            let est = c
+                .estimates
+                .iter()
+                .find(|e| e.number.trim() == number.trim())
+                .ok_or_else(|| format!("estimate-pdf: no estimate numbered {number:?}"))?;
+            let bytes =
+                ledgercraft_reports::estimate_pdf(c, est.id, currency_symbol(&c.info.currency))?;
+            let out = flag_value(rest, "--out").map_or_else(
+                || PathBuf::from(ledgercraft_reports::estimate_pdf_name(c, est.id)),
+                PathBuf::from,
+            );
+            std::fs::write(&out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+            println!("{}", out.display());
+            Ok(())
+        }
+        "po-pdf" => {
+            let file = rest.first().ok_or("po-pdf: which file?")?;
+            let number = rest.get(1).ok_or("po-pdf: which purchase order number?")?;
+            let session = open(file)?;
+            let c = session.company();
+            let po = c
+                .purchase_orders
+                .iter()
+                .find(|p| p.number.trim() == number.trim())
+                .ok_or_else(|| format!("po-pdf: no purchase order numbered {number:?}"))?;
+            let bytes = ledgercraft_reports::po_pdf(c, po.id, currency_symbol(&c.info.currency))?;
+            let out = flag_value(rest, "--out").map_or_else(
+                || PathBuf::from(ledgercraft_reports::po_pdf_name(c, po.id)),
                 PathBuf::from,
             );
             std::fs::write(&out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;

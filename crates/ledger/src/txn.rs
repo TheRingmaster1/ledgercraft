@@ -46,6 +46,7 @@ pub enum TxnBody {
     SalesReceipt(SalesReceipt),
     CreditMemo(CreditMemo),
     Refund(Refund),
+    VendorCredit(VendorCredit),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -343,6 +344,29 @@ pub struct PayBill {
     pub applied: Vec<Applied>,
 }
 
+/// Money a vendor credits back (a return, an allowance, a billing adjustment):
+/// it lowers what you owe, and can pay down open bills. Input VAT credited on
+/// the returned lines is given back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VendorCredit {
+    pub vendor: VendorId,
+    pub ap_account: AccountId,
+    pub lines: Vec<AccountLine>,
+    /// Open bills the credit pays down.
+    #[serde(default)]
+    pub applied: Vec<Applied>,
+    /// The VAT credited, as worked out when recorded (VAT companies only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vat: Option<crate::VatDetail>,
+}
+
+impl VendorCredit {
+    /// Total vendor credit: the lines, plus VAT unless they include it.
+    pub fn total(&self) -> Option<Money> {
+        lines_total(&self.lines)?.checked_add(vat_added(self.vat.as_ref())?)
+    }
+}
+
 /// A check, debit-card purchase or other direct expense.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Check {
@@ -428,23 +452,25 @@ fn vat_postings(
     Ok(())
 }
 
-/// Purchase lines (a bill or check): each line's cost without VAT, then
-/// the input VAT.
+/// Purchase lines (a bill, check, or vendor credit when `reverse` is true): each
+/// line's cost without VAT (debits, or credits when reversed), then input VAT.
 fn purchase_postings(
     out: &mut Vec<Posting>,
     lines: &[AccountLine],
     vat: Option<&crate::VatDetail>,
     party: Option<Party>,
+    reverse: bool,
 ) -> LedgerResult<()> {
+    let signed = |m: Money| if reverse { neg(m) } else { Ok(m) };
     for (i, l) in lines.iter().enumerate() {
         let net = match vat {
             Some(v) => v.net(i, l.amount).ok_or(LedgerError::Overflow)?,
             None => l.amount,
         };
-        out.push(post(l.account, net, party, &l.description));
+        out.push(post(l.account, signed(net)?, party, &l.description));
     }
     if let Some(vat) = vat {
-        vat_postings(out, vat, party, true)?;
+        vat_postings(out, vat, party, !reverse)?;
     }
     Ok(())
 }
@@ -471,6 +497,7 @@ impl TxnBody {
             Self::SalesReceipt(_) => "Sales Receipt",
             Self::CreditMemo(_) => "Credit Memo",
             Self::Refund(_) => "Refund",
+            Self::VendorCredit(_) => "Vendor Credit",
         }
     }
 
@@ -507,6 +534,7 @@ impl TxnBody {
             Self::SalesReceipt(r) => r.customer.map(Party::Customer),
             Self::CreditMemo(m) => Some(Party::Customer(m.customer)),
             Self::Refund(r) => Some(Party::Customer(r.customer)),
+            Self::VendorCredit(vc) => Some(Party::Vendor(vc.vendor)),
         }
     }
 
@@ -523,6 +551,7 @@ impl TxnBody {
             Self::SalesReceipt(r) => r.total(),
             Self::CreditMemo(m) => m.total(),
             Self::Refund(r) => Some(r.amount),
+            Self::VendorCredit(vc) => vc.total(),
         }
     }
 
@@ -551,7 +580,13 @@ impl TxnBody {
                 let party = Some(Party::Vendor(b.vendor));
                 let total = b.total().ok_or(LedgerError::Overflow)?;
                 out.push(post(b.ap_account, neg(total)?, party, ""));
-                purchase_postings(&mut out, &b.lines, b.vat.as_ref(), party)?;
+                purchase_postings(&mut out, &b.lines, b.vat.as_ref(), party, false)?;
+            }
+            Self::VendorCredit(vc) => {
+                let party = Some(Party::Vendor(vc.vendor));
+                let total = vc.total().ok_or(LedgerError::Overflow)?;
+                out.push(post(vc.ap_account, total, party, ""));
+                purchase_postings(&mut out, &vc.lines, vc.vat.as_ref(), party, true)?;
             }
             Self::PayBill(p) => {
                 let party = Some(Party::Vendor(p.vendor));
@@ -561,7 +596,7 @@ impl TxnBody {
             Self::Check(c) => {
                 let total = c.total().ok_or(LedgerError::Overflow)?;
                 out.push(post(c.pay_from, neg(total)?, c.payee, ""));
-                purchase_postings(&mut out, &c.lines, c.vat.as_ref(), c.payee)?;
+                purchase_postings(&mut out, &c.lines, c.vat.as_ref(), c.payee, false)?;
             }
             Self::Deposit(d) => {
                 let total = d.total().ok_or(LedgerError::Overflow)?;
@@ -591,9 +626,8 @@ impl TxnBody {
         Ok(out)
     }
 
-    /// The non-AR/AP postings of an invoice, bill, or credit memo in the
-    /// transaction's normal accrual direction (negative credits for an invoice,
-    /// positive debits for a bill or credit memo). Used to recognize income,
+    /// The non-AR/AP postings of an invoice, bill, credit memo or vendor credit
+    /// in the transaction's normal accrual direction. Used to recognize income,
     /// expenses, and tax proportionately as cash payments settle them.
     pub(crate) fn cash_basis_offsets(&self) -> LedgerResult<Vec<Posting>> {
         let mut out = Vec::new();
@@ -604,11 +638,15 @@ impl TxnBody {
             }
             Self::Bill(b) => {
                 let party = Some(Party::Vendor(b.vendor));
-                purchase_postings(&mut out, &b.lines, b.vat.as_ref(), party)?;
+                purchase_postings(&mut out, &b.lines, b.vat.as_ref(), party, false)?;
             }
             Self::CreditMemo(m) => {
                 let party = Some(Party::Customer(m.customer));
                 sale_postings(&mut out, &m.sale(), party, true)?;
+            }
+            Self::VendorCredit(vc) => {
+                let party = Some(Party::Vendor(vc.vendor));
+                purchase_postings(&mut out, &vc.lines, vc.vat.as_ref(), party, true)?;
             }
             _ => {}
         }
@@ -623,6 +661,7 @@ impl TxnBody {
             Self::CreditMemo(m) => m.vat.as_ref(),
             Self::Bill(b) => b.vat.as_ref(),
             Self::Check(c) => c.vat.as_ref(),
+            Self::VendorCredit(vc) => vc.vat.as_ref(),
             _ => None,
         }
     }
@@ -635,6 +674,7 @@ impl TxnBody {
             Self::CreditMemo(m) => Some(&mut m.vat),
             Self::Bill(b) => Some(&mut b.vat),
             Self::Check(c) => Some(&mut c.vat),
+            Self::VendorCredit(vc) => Some(&mut vc.vat),
             _ => None,
         }
     }
@@ -647,6 +687,7 @@ impl TxnBody {
             }
             Self::Bill(b) => Some(b.lines.iter().map(|l| l.amount).collect()),
             Self::Check(c) => Some(c.lines.iter().map(|l| l.amount).collect()),
+            Self::VendorCredit(vc) => Some(vc.lines.iter().map(|l| l.amount).collect()),
             _ => Some(Vec::new()),
         }
     }
@@ -660,6 +701,7 @@ impl TxnBody {
                 .unwrap_or_default(),
             Self::Bill(b) => b.lines.iter().map(|l| l.account).collect(),
             Self::Check(c) => c.lines.iter().map(|l| l.account).collect(),
+            Self::VendorCredit(vc) => vc.lines.iter().map(|l| l.account).collect(),
             _ => Vec::new(),
         }
     }
@@ -671,6 +713,7 @@ impl TxnBody {
             Self::PayBill(p) => &p.applied,
             Self::CreditMemo(m) => &m.applied,
             Self::Refund(r) => &r.applied,
+            Self::VendorCredit(vc) => &vc.applied,
             _ => &[],
         }
     }

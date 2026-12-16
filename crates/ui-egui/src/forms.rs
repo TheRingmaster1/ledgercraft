@@ -11,17 +11,17 @@ use ledgercraft_ledger::{
     AccountId, AccountLine, AccountType, Address, Applied, Bill, Check, Company, CreditMemo,
     CustomerId, Deposit, Invoice, InvoiceTax, ItemId, JournalEntry, JournalLine, Party, PayBill,
     ReceivePayment, Refund, SalesLine, SalesReceipt, TaxGroupId, Transaction, TxnBody, TxnClassId,
-    TxnId, VatCodeId, VatDetail, VendorId,
+    TxnId, VatCodeId, VatDetail, VendorCredit, VendorId,
 };
 
 use crate::widgets::{self, field, money_label};
 use crate::{currency, theme, Action, FormKind, Reset};
 
-fn today() -> String {
+pub(crate) fn today() -> String {
     Date::today().to_string()
 }
 
-fn parse_date(label: &str, s: &str) -> Result<Date, String> {
+pub(crate) fn parse_date(label: &str, s: &str) -> Result<Date, String> {
     Date::parse(s).map_err(|e| format!("{label}: {e}"))
 }
 
@@ -43,7 +43,7 @@ pub(crate) struct SalesLineInput {
 }
 
 impl SalesLineInput {
-    fn is_blank(&self) -> bool {
+    pub(crate) fn is_blank(&self) -> bool {
         self.item.is_none()
             && self.description.trim().is_empty()
             && self.rate.trim().is_empty()
@@ -170,9 +170,9 @@ impl AccountLineInput {
     }
 }
 
-/// Enter Bill, Write Check and Make Deposit share this shape.
+/// Enter Bill, Vendor Credit, Write Check and Make Deposit share this shape.
 pub(crate) struct LinesForm {
-    /// The bill, check or deposit being edited, if this is not a new one.
+    /// The bill, credit, check or deposit being edited, if this is not a new one.
     pub editing: Option<TxnId>,
     pub vendor: Option<VendorId>,
     pub payee: Option<Party>,
@@ -185,6 +185,8 @@ pub(crate) struct LinesForm {
     pub class: Option<TxnClassId>,
     /// Amounts typed include VAT; `None` until chosen (the company's default).
     pub vat_inclusive: Option<bool>,
+    /// Vendor credit: what it applies on each open bill.
+    pub amounts: BTreeMap<TxnId, String>,
 }
 
 impl Default for LinesForm {
@@ -201,6 +203,7 @@ impl Default for LinesForm {
             lines: vec![AccountLineInput::default()],
             class: None,
             vat_inclusive: None,
+            amounts: BTreeMap::new(),
         }
     }
 }
@@ -256,6 +259,7 @@ pub(crate) struct Forms {
     pub receive: PaymentForm,
     pub bill: LinesForm,
     pub pay_bills: PaymentForm,
+    pub vendor_credit: LinesForm,
     pub check: LinesForm,
     pub deposit: LinesForm,
     pub journal: JournalForm,
@@ -268,6 +272,7 @@ impl Forms {
             FormKind::ReceivePayment => self.receive = PaymentForm::default(),
             FormKind::Bill => self.bill = LinesForm::default(),
             FormKind::PayBills => self.pay_bills = PaymentForm::default(),
+            FormKind::VendorCredit => self.vendor_credit = LinesForm::default(),
             FormKind::Check => self.check = LinesForm::default(),
             FormKind::Deposit => self.deposit = LinesForm::default(),
             FormKind::Journal => self.journal = JournalForm::default(),
@@ -296,6 +301,7 @@ impl Forms {
             FormKind::Refund => self.refund.editing = None,
             FormKind::ReceivePayment => self.receive.editing = None,
             FormKind::PayBills => self.pay_bills.editing = None,
+            FormKind::VendorCredit => self.vendor_credit.editing = None,
             FormKind::Bill => self.bill.editing = None,
             FormKind::Check => self.check.editing = None,
             FormKind::Deposit => self.deposit.editing = None,
@@ -429,8 +435,26 @@ impl Forms {
                     memo,
                     lines: account_line_inputs(&b.lines, b.vat.as_ref()),
                     vat_inclusive: b.vat.as_ref().map(|v| v.inclusive),
+                    amounts: BTreeMap::new(),
                 };
                 FormKind::Bill
+            }
+            TxnBody::VendorCredit(vc) => {
+                self.vendor_credit = LinesForm {
+                    editing,
+                    class: t.class,
+                    vendor: Some(vc.vendor),
+                    payee: None,
+                    account: None,
+                    date,
+                    due: String::new(),
+                    number,
+                    memo,
+                    lines: account_line_inputs(&vc.lines, vc.vat.as_ref()),
+                    vat_inclusive: vc.vat.as_ref().map(|v| v.inclusive),
+                    amounts: applied_amounts(&vc.applied),
+                };
+                FormKind::VendorCredit
             }
             TxnBody::Check(ch) => {
                 self.check = LinesForm {
@@ -445,6 +469,7 @@ impl Forms {
                     memo,
                     lines: account_line_inputs(&ch.lines, ch.vat.as_ref()),
                     vat_inclusive: ch.vat.as_ref().map(|v| v.inclusive),
+                    amounts: BTreeMap::new(),
                 };
                 FormKind::Check
             }
@@ -461,6 +486,7 @@ impl Forms {
                     memo,
                     lines: account_line_inputs(&d.lines, None),
                     vat_inclusive: None,
+                    amounts: BTreeMap::new(),
                 };
                 FormKind::Deposit
             }
@@ -518,22 +544,22 @@ fn account_line_inputs(lines: &[AccountLine], vat: Option<&VatDetail>) -> Vec<Ac
 }
 
 /// Line `i`'s VAT code on a recorded document.
-fn vat_code_of(vat: Option<&VatDetail>, i: usize) -> Option<VatCodeId> {
+pub(crate) fn vat_code_of(vat: Option<&VatDetail>, i: usize) -> Option<VatCodeId> {
     vat.and_then(|v| v.lines.get(i)).and_then(|l| l.code)
 }
 
 // ----- VAT --------------------------------------------------------------------------
 
 /// The VAT code column's width, with its gap.
-const VAT_COMBO_WIDTH: f32 = 120.0 + 8.0;
+pub(crate) const VAT_COMBO_WIDTH: f32 = 120.0 + 8.0;
 
 /// Whether a form's amounts include VAT: as chosen, else the company's default.
-fn inclusive(c: &Company, choice: Option<bool>) -> bool {
+pub(crate) fn inclusive(c: &Company, choice: Option<bool>) -> bool {
     choice.unwrap_or_else(|| c.vat.as_ref().is_some_and(|v| v.inclusive))
 }
 
 /// "Amounts include VAT", above the lines of a VAT company's forms.
-fn inclusive_box(ui: &mut Ui, c: &Company, choice: &mut Option<bool>) {
+pub(crate) fn inclusive_box(ui: &mut Ui, c: &Company, choice: &mut Option<bool>) {
     let mut on = inclusive(c, *choice);
     let label = c.vat_label();
     if ui
@@ -549,7 +575,7 @@ fn inclusive_box(ui: &mut Ui, c: &Company, choice: &mut Option<bool>) {
 }
 
 /// The code a line uses: as chosen by the user, else `default`.
-fn line_vat_code(
+pub(crate) fn line_vat_code(
     default: Option<VatCodeId>,
     code: Option<VatCodeId>,
     set: bool,
@@ -563,7 +589,7 @@ fn line_vat_code(
 
 /// A line's VAT code picker: the active codes, the chosen one (even if made
 /// inactive since), and No VAT. A line not changed by hand follows `default`.
-fn vat_code_combo(
+pub(crate) fn vat_code_combo(
     ui: &mut Ui,
     salt: impl std::hash::Hash + std::fmt::Debug,
     c: &Company,
@@ -606,7 +632,7 @@ fn vat_code_combo(
 
 /// Subtotal without VAT, the VAT at each rate, and the total; returns the
 /// total. `lines` are each line's amount as typed, and its code.
-fn vat_totals(
+pub(crate) fn vat_totals(
     ui: &mut Ui,
     c: &Company,
     date: &str,
@@ -666,7 +692,7 @@ fn vat_totals(
     total
 }
 
-fn lines_sum(lines: &[(Money, Option<VatCodeId>)]) -> Money {
+pub(crate) fn lines_sum(lines: &[(Money, Option<VatCodeId>)]) -> Money {
     lines
         .iter()
         .fold(Money::ZERO, |acc, (m, _)| acc.saturating_add(*m))
@@ -712,7 +738,11 @@ fn purchase_vat(
 /// Keeps exactly one empty line at the end of a form's lines (and at least
 /// `min` lines), so there is always somewhere to type the next one: typing in
 /// the last line adds a new one, and spare empty lines at the end go away.
-fn tidy_lines<T: Default>(lines: &mut Vec<T>, min: usize, is_blank: impl Fn(&T) -> bool) {
+pub(crate) fn tidy_lines<T: Default>(
+    lines: &mut Vec<T>,
+    min: usize,
+    is_blank: impl Fn(&T) -> bool,
+) {
     while lines.len() >= 2 && lines.len() > min && lines.iter().rev().take(2).all(&is_blank) {
         lines.pop();
     }
@@ -858,14 +888,14 @@ fn command_for(editing: Option<TxnId>, built: Result<Command, String>) -> Result
 
 /// The account box on invoice and journal lines (narrower than elsewhere, so
 /// the lines fit the smallest window).
-const LINE_ACCOUNT_WIDTH: f32 = 170.0;
+pub(crate) const LINE_ACCOUNT_WIDTH: f32 = 170.0;
 /// The Tax checkbox column on invoice lines, with its gap.
-const TAX_BOX_WIDTH: f32 = 24.0 + 8.0;
+pub(crate) const TAX_BOX_WIDTH: f32 = 24.0 + 8.0;
 /// The x (remove line) button, padding included.
 const REMOVE_WIDTH: f32 = 28.0;
 /// What an invoice line's other columns take: item 130, qty 50, rate 80,
 /// account, amount about 85, the remove button, and the gaps.
-const INVOICE_FIXED: f32 =
+pub(crate) const INVOICE_FIXED: f32 =
     130.0 + 50.0 + 80.0 + LINE_ACCOUNT_WIDTH + 85.0 + REMOVE_WIDTH + 6.0 * 8.0;
 /// Bill, check and deposit lines: account 230, amount 90, remove, gaps.
 const ACCOUNT_LINES_FIXED: f32 = 230.0 + 90.0 + REMOVE_WIDTH + 3.0 * 8.0;
@@ -878,7 +908,7 @@ const LINE_SLACK: f32 = 16.0;
 /// The width left for a line's stretchy text box once the fixed columns are
 /// placed, kept between `min` and `max`: the lines fill a wide window and
 /// still fit a small one.
-fn flex_width(ui: &Ui, fixed: f32, min: f32, max: f32) -> f32 {
+pub(crate) fn flex_width(ui: &Ui, fixed: f32, min: f32, max: f32) -> f32 {
     (ui.available_width() - fixed - LINE_SLACK).clamp(min, max)
 }
 
@@ -887,7 +917,7 @@ fn flex_width(ui: &Ui, fixed: f32, min: f32, max: f32) -> f32 {
 /// instead of holding on to the old, wider column.
 // Widths are clamped to a few hundred points, far inside i32.
 #[allow(clippy::cast_possible_truncation)]
-fn width_step(width: f32) -> i32 {
+pub(crate) fn width_step(width: f32) -> i32 {
     (width / 10.0).round() as i32
 }
 
@@ -897,13 +927,13 @@ const HEAD_TWO_PAIRS_WIDTH: f32 = 640.0;
 /// Where a heading row ends: after every second label-and-field pair while
 /// two fit side by side, after every pair in a narrow window.
 #[derive(Clone, Copy)]
-struct HeadPairs {
+pub(crate) struct HeadPairs {
     two_per_row: bool,
 }
 
 impl HeadPairs {
     /// Call after each pair's field; `second` says it is the right-hand pair.
-    fn end(self, ui: &mut Ui, second: bool) {
+    pub(crate) fn end(self, ui: &mut Ui, second: bool) {
         if second || !self.two_per_row {
             ui.end_row();
         }
@@ -912,7 +942,7 @@ impl HeadPairs {
 
 /// A form's heading fields as label-and-field pairs, labels lined up, two
 /// pairs to a row or one in a narrow window.
-fn head_grid(ui: &mut Ui, salt: &str, add: impl FnOnce(&mut Ui, HeadPairs)) {
+pub(crate) fn head_grid(ui: &mut Ui, salt: &str, add: impl FnOnce(&mut Ui, HeadPairs)) {
     let two_per_row = ui.available_width() >= HEAD_TWO_PAIRS_WIDTH;
     let columns = if two_per_row { 4 } else { 2 };
     // Each layout keeps its own grid, so remembered column widths from one
@@ -925,7 +955,7 @@ fn head_grid(ui: &mut Ui, salt: &str, add: impl FnOnce(&mut Ui, HeadPairs)) {
 
 /// The Class picker, once the company has classes (or the transaction
 /// already has one).
-fn class_choice(ui: &mut Ui, c: &Company, class: &mut Option<TxnClassId>) {
+pub(crate) fn class_choice(ui: &mut Ui, c: &Company, class: &mut Option<TxnClassId>) {
     if c.classes.iter().all(|k| !k.active) && class.is_none() {
         return;
     }
@@ -961,7 +991,7 @@ fn cleared(out: &mut Vec<Action>, editing: Option<TxnId>) {
     });
 }
 
-fn total_row(ui: &mut Ui, label: &str, total: Money) {
+pub(crate) fn total_row(ui: &mut Ui, label: &str, total: Money) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(label).strong());
         ui.label(RichText::new(currency::format(total)).strong().size(16.0));
@@ -2098,6 +2128,141 @@ fn build_bill(c: &Company, f: &LinesForm) -> Result<Command, String> {
     })
 }
 
+/// A credit from a vendor (a return, allowance, or billing adjustment), which
+/// lowers what you owe and can pay down open bills.
+pub(crate) fn vendor_credit(ui: &mut Ui, c: &Company, f: &mut LinesForm, out: &mut Vec<Action>) {
+    header(ui, FormKind::VendorCredit, f.editing);
+    head_grid(ui, "vc_head", |ui, pairs| {
+        widgets::hint_label(ui, "Vendor");
+        if widgets::vendor_combo(ui, "vc_vendor", c, &mut f.vendor) {
+            f.amounts.clear();
+        }
+        pairs.end(ui, false);
+        widgets::hint_label(ui, "Ref no.");
+        field(ui, &mut f.number, 120.0, "vendor's credit #");
+        pairs.end(ui, true);
+        widgets::hint_label(ui, "Date");
+        field(ui, &mut f.date, 110.0, "YYYY-MM-DD");
+        pairs.end(ui, false);
+    });
+    class_choice(ui, c, &mut f.class);
+    ui.add_space(8.0);
+    let vat_on = c.uses_vat();
+    if vat_on {
+        inclusive_box(ui, c, &mut f.vat_inclusive);
+    }
+    let default_vat = if vat_on {
+        c.purchase_vat_code(f.vendor.map(Party::Vendor))
+    } else {
+        None
+    };
+    let kept = account_lines(ui, "vc_lines", c, &mut f.lines, vat_on, default_vat);
+    ui.horizontal_wrapped(|ui| {
+        widgets::hint_label(ui, "Memo");
+        field(ui, &mut f.memo, 360.0, "");
+    });
+    let credit = if vat_on {
+        let inclusive = inclusive(c, f.vat_inclusive);
+        vat_totals(ui, c, &f.date, inclusive, &kept, "Total credit")
+    } else {
+        let total = lines_sum(&kept);
+        total_row(ui, "Total credit", total);
+        total
+    };
+    vendor_credit_applications(ui, c, f, credit);
+    let (save, clear) = footer(ui, f.editing);
+    if save {
+        finish(
+            out,
+            FormKind::VendorCredit,
+            f.editing,
+            build_vendor_credit(c, f),
+        );
+    }
+    if clear {
+        let editing = f.editing;
+        *f = LinesForm::default();
+        cleared(out, editing);
+    }
+}
+
+fn vendor_credit_applications(ui: &mut Ui, c: &Company, f: &mut LinesForm, credit: Money) {
+    let Some(vendor) = f.vendor else {
+        return;
+    };
+    ui.add_space(6.0);
+    ui.label(RichText::new("Apply the credit to open bills").strong());
+    let docs = open_bill_docs(c, vendor, f.editing);
+    let applied = open_docs_grid(
+        ui,
+        "vc_docs",
+        &docs,
+        &mut f.amounts,
+        (
+            "Apply to all open",
+            "Fill in each open amount, oldest first.",
+        ),
+    );
+    let left = credit.saturating_sub(applied);
+    let text = if left.is_negative() {
+        RichText::new(format!(
+            "That applies {} more than the credit.",
+            currency::format(left.saturating_neg())
+        ))
+        .color(theme::negative())
+    } else {
+        RichText::new(format!(
+            "Credit left to apply to future bills: {}",
+            currency::format(left)
+        ))
+        .color(theme::muted())
+    };
+    ui.label(text);
+}
+
+fn open_bill_docs(c: &Company, vendor: VendorId, editing: Option<TxnId>) -> Vec<OpenDoc> {
+    c.open_bills_for(vendor, editing)
+        .into_iter()
+        .map(|(t, open)| {
+            let (due, total) = match &t.body {
+                TxnBody::Bill(b) => (b.due_date, b.total().unwrap_or(Money::ZERO)),
+                _ => (t.date, Money::ZERO),
+            };
+            OpenDoc {
+                id: t.id,
+                number: t.number.clone(),
+                date: t.date,
+                due,
+                total,
+                open,
+            }
+        })
+        .collect()
+}
+
+fn build_vendor_credit(c: &Company, f: &LinesForm) -> Result<Command, String> {
+    let vendor = f.vendor.ok_or("Choose a vendor")?;
+    let date = parse_date("Date", &f.date)?;
+    let ap_account = c
+        .first_account_of(AccountType::AccountsPayable)
+        .ok_or("Add an Accounts Payable account first")?;
+    let lines = build_lines(&f.lines)?;
+    let vat = purchase_vat(c, f, Some(Party::Vendor(vendor)), date, &lines)?;
+    Ok(Command::TxnPost {
+        class: f.class,
+        date,
+        number: f.number.clone(),
+        memo: f.memo.clone(),
+        body: TxnBody::VendorCredit(VendorCredit {
+            vendor,
+            ap_account,
+            lines,
+            applied: applications(&f.amounts)?,
+            vat,
+        }),
+    })
+}
+
 pub(crate) fn check(ui: &mut Ui, c: &Company, f: &mut LinesForm, out: &mut Vec<Action>) {
     header(ui, FormKind::Check, f.editing);
     if f.account.is_none() {
@@ -2397,6 +2562,7 @@ pub(crate) mod tests {
             receive_payment(ui, c, &mut f.receive, &mut out);
             bill(ui, c, &mut f.bill, &mut out);
             pay_bills(ui, c, &mut f.pay_bills, &mut out);
+            vendor_credit(ui, c, &mut f.vendor_credit, &mut out);
             check(ui, c, &mut f.check, &mut out);
             deposit(ui, c, &mut f.deposit, &mut out);
             journal(ui, c, &mut f.journal, &mut out);
@@ -2476,6 +2642,10 @@ pub(crate) mod tests {
             FormKind::PayBills => (
                 f.pay_bills.editing,
                 build_pay_bills(c, &f.pay_bills, paid(&f.pay_bills.amounts)),
+            ),
+            FormKind::VendorCredit => (
+                f.vendor_credit.editing,
+                build_vendor_credit(c, &f.vendor_credit),
             ),
             FormKind::Check => (f.check.editing, build_check(c, &f.check)),
             FormKind::Deposit => (f.deposit.editing, build_deposit(&f.deposit)),
@@ -2802,5 +2972,74 @@ pub(crate) mod tests {
         let bill_vat = built_bill.vat.unwrap();
         assert_eq!(bill_vat.lines[0].code, None);
         assert_eq!(bill_vat.lines[0].vat, Money::ZERO);
+    }
+
+    #[test]
+    fn vendor_credit_form_posts_loads_and_applies_to_open_bill() {
+        let mut c = ledgercraft_engine::sample_company().unwrap();
+        let vendor = c
+            .vendors
+            .iter()
+            .find(|v| !c.open_bills_for(v.id, None).is_empty())
+            .unwrap()
+            .id;
+        let (bill_id, open_amt) = {
+            let bills = c.open_bills_for(vendor, None);
+            (bills[0].0.id, bills[0].1)
+        };
+        let exp = c
+            .accounts
+            .iter()
+            .find(|a| a.active && a.kind == AccountType::Expense)
+            .unwrap()
+            .id;
+        let apply = open_amt.min(Money::from_dollars(25));
+        let form = LinesForm {
+            vendor: Some(vendor),
+            date: "2026-11-20".into(),
+            number: "VC-101".into(),
+            memo: "Damaged goods".into(),
+            lines: vec![AccountLineInput {
+                account: Some(exp),
+                description: "Returned stock".into(),
+                amount: "40.00".into(),
+                ..AccountLineInput::default()
+            }],
+            amounts: BTreeMap::from([(bill_id, apply.to_plain_string())]),
+            ..LinesForm::default()
+        };
+        let cmd = build_vendor_credit(&c, &form).unwrap();
+        let txn_id = match cmd {
+            Command::TxnPost {
+                date,
+                number,
+                memo,
+                body,
+                ..
+            } => c.post(date, &number, &memo, body).unwrap(),
+            other => unreachable_cmd(other),
+        };
+        let mut forms = Forms::default();
+        let kind = forms.load(c.txn(txn_id).unwrap()).unwrap();
+        assert_eq!(kind, FormKind::VendorCredit);
+        assert_eq!(
+            forms.vendor_credit.amounts.get(&bill_id),
+            Some(&apply.to_plain_string())
+        );
+        let rebuilt = rebuild(&c, &forms, FormKind::VendorCredit).unwrap();
+        let matches_update = matches!(
+            rebuilt,
+            Command::TxnUpdate {
+                id,
+                body: TxnBody::VendorCredit(ref vc),
+                ..
+            } if id == txn_id && vc.applied.len() == 1 && vc.applied[0].txn == bill_id
+        );
+        assert!(matches_update);
+    }
+
+    fn unreachable_cmd(_: Command) -> TxnId {
+        assert_eq!("TxnPost", "other Command variant");
+        TxnId(0)
     }
 }

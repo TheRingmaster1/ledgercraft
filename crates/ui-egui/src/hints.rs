@@ -22,6 +22,10 @@ impl FormKind {
                 "Pay bills you have already entered with Enter Bill. Money leaves the bank \
                  (or goes on a credit card) now."
             }
+            Self::VendorCredit => {
+                "Record a credit from a vendor for a return or allowance. It lowers what you \
+                 owe and can pay down open bills."
+            }
             Self::Check => {
                 "Record something paid for on the spot (check, debit card or credit card) \
                  when there is no bill to track."
@@ -61,6 +65,13 @@ impl Page {
             Self::Items => {
                 "What you sell. Choosing an item on an invoice fills in its description, \
                  price and income account."
+            }
+            Self::Estimates => {
+                "Non-posting customer quotes you can print as PDFs and convert into invoices."
+            }
+            Self::PurchaseOrders => {
+                "Non-posting vendor orders you can print as PDFs and convert into bills when \
+                 goods arrive."
             }
             Self::Transactions => {
                 "Every transaction, newest first. Void one to cancel it while keeping a record."
@@ -121,8 +132,12 @@ pub(crate) fn field(label: &str) -> Option<&'static str> {
         "Taxable" => {
             "Charge sales tax on it. Many services are not taxed; check your state's rules."
         }
-        "Ref no." => "The vendor's invoice or account number, so you can match it later.",
+        "Ref no." => "The vendor's invoice or credit number, so you can match it later.",
         "Due date" => "Filled in from the payment terms. You can change it.",
+        "Valid until" => "Optional date the quote expires.",
+        "Expected date" => "Optional date you expect delivery from the vendor.",
+        "Estimate #" => "Quote reference number. Leave blank to number automatically.",
+        "P.O. #" => "Purchase order number. Leave blank to number automatically.",
         "Pay from" => {
             "A bank account for checks and debit cards; a credit card account for card \
              purchases."
@@ -157,7 +172,7 @@ pub(crate) fn column(header: &str) -> Option<&'static str> {
         "Debit" => "Increases assets and expenses; decreases what you owe, equity and income.",
         "Credit" => "Increases what you owe, equity and income; decreases assets and expenses.",
         "Open" => "What is still unpaid.",
-        "Payment" => "How much of this payment to apply to the document.",
+        "Payment" => "How much of this payment or credit to apply to the document.",
         _ => return None,
     })
 }

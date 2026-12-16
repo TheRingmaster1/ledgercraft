@@ -1,9 +1,10 @@
 use ledgercraft_core::{Date, Money};
 use ledgercraft_ledger::{
     AccountId, AccountType, Address, BudgetLine, Company, Contact, CustomerId, CustomerTax,
-    FeedEntry, ImportedTax, ItemId, ItemSpec, LedgerResult, OpeningBalances, RecurringId,
-    RecurringSpec, TaxComponentId, TaxGroupId, TaxRate, TxnBody, TxnClassId, TxnId, TxnTemplate,
-    VatCodeId, VatDefault, VatKind, VatSettings, VatSetup, VendorId,
+    EstimateId, EstimateSpec, EstimateStatus, FeedEntry, ImportedTax, ItemId, ItemSpec,
+    LedgerResult, OpeningBalances, PurchaseOrderId, PurchaseOrderSpec, PurchaseOrderStatus,
+    RecurringId, RecurringSpec, TaxComponentId, TaxGroupId, TaxRate, TxnBody, TxnClassId, TxnId,
+    TxnTemplate, VatCodeId, VatDefault, VatKind, VatSettings, VatSetup, VendorId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -356,6 +357,59 @@ pub enum Command {
         #[serde(default = "january")]
         start_month: u32,
     },
+    /// Creates a non-posting customer estimate / quote.
+    #[serde(rename = "estimate.create")]
+    EstimateCreate { spec: EstimateSpec },
+    /// Edits an unconverted estimate.
+    #[serde(rename = "estimate.update")]
+    EstimateUpdate { id: EstimateId, spec: EstimateSpec },
+    /// Updates an estimate's status (Open, Accepted, Declined, Closed).
+    #[serde(rename = "estimate.setStatus")]
+    EstimateSetStatus {
+        id: EstimateId,
+        status: EstimateStatus,
+    },
+    /// Deletes an estimate (when not linked to a live invoice).
+    #[serde(rename = "estimate.delete")]
+    EstimateDelete { id: EstimateId },
+    /// Converts an estimate into a posted invoice and links them.
+    #[serde(rename = "estimate.convertToInvoice")]
+    EstimateConvertToInvoice {
+        id: EstimateId,
+        date: Date,
+        #[serde(default)]
+        due_date: Option<Date>,
+        #[serde(default)]
+        number: String,
+    },
+    /// Creates a non-posting purchase order to a vendor.
+    #[serde(rename = "po.create")]
+    PoCreate { spec: PurchaseOrderSpec },
+    /// Edits an unconverted purchase order.
+    #[serde(rename = "po.update")]
+    PoUpdate {
+        id: PurchaseOrderId,
+        spec: PurchaseOrderSpec,
+    },
+    /// Updates a purchase order's status (Open, Closed).
+    #[serde(rename = "po.setStatus")]
+    PoSetStatus {
+        id: PurchaseOrderId,
+        status: PurchaseOrderStatus,
+    },
+    /// Deletes a purchase order (when not linked to a live bill).
+    #[serde(rename = "po.delete")]
+    PoDelete { id: PurchaseOrderId },
+    /// Converts a purchase order into a posted vendor bill and links them.
+    #[serde(rename = "po.convertToBill")]
+    PoConvertToBill {
+        id: PurchaseOrderId,
+        date: Date,
+        #[serde(default)]
+        due_date: Option<Date>,
+        #[serde(default)]
+        number: String,
+    },
 }
 
 /// One row of the command catalog shown by `ledgercraft-cli commands`.
@@ -385,7 +439,7 @@ pub const CATALOG: &[CommandInfo] = &[
     CommandInfo { id: "item.create", summary: "Add a product or service. {spec:{name, rate, income_account, kind?, taxable?}}" },
     CommandInfo { id: "item.update", summary: "Change a product or service; recorded invoices keep their lines. {id, spec}" },
     CommandInfo { id: "item.setActive", summary: "Make an item active or inactive (inactive ones are left off forms). {id, active}" },
-    CommandInfo { id: "txn.post", summary: "Record a transaction. {date, number?, memo?, body:{type: invoice|sales_receipt|credit_memo|refund|receive_payment|bill|pay_bill|check|deposit|journal, …}, class?}" },
+    CommandInfo { id: "txn.post", summary: "Record a transaction. {date, number?, memo?, body:{type: invoice|sales_receipt|credit_memo|refund|receive_payment|bill|vendor_credit|pay_bill|check|deposit|journal, …}, class?}" },
     CommandInfo { id: "txn.update", summary: "Edit a recorded transaction; it keeps its id and type. {id, date, number?, memo?, body, class?}" },
     CommandInfo { id: "txn.void", summary: "Void a transaction (it stays on file). {id}" },
     CommandInfo { id: "class.create", summary: "Add a class (a department, location or line of business). {name}" },
@@ -433,6 +487,16 @@ pub const CATALOG: &[CommandInfo] = &[
     CommandInfo { id: "budget.set", summary: "Replace monthly budgets for a 12-month period (natural sign, in cents). {year, start_month?, lines:[{account, months:[12 cents]}]}" },
     CommandInfo { id: "budget.setAccount", summary: "Set one account's monthly budget for a 12-month period. {year, start_month?, account, months:[12 cents]}" },
     CommandInfo { id: "budget.clear", summary: "Clear all budgeted amounts for a 12-month period. {year, start_month?}" },
+    CommandInfo { id: "estimate.create", summary: "Create a non-posting customer estimate. {spec:{date, expiration_date?, number?, customer, ship_to?, lines, tax?, vat?, memo?, class?}}" },
+    CommandInfo { id: "estimate.update", summary: "Edit an unconverted estimate. {id, spec}" },
+    CommandInfo { id: "estimate.setStatus", summary: "Set an estimate's status: open, accepted, declined, or closed. {id, status}" },
+    CommandInfo { id: "estimate.delete", summary: "Delete an estimate without a live linked invoice. {id}" },
+    CommandInfo { id: "estimate.convertToInvoice", summary: "Convert an estimate into a posted invoice and mark it Invoiced. {id, date, due_date?, number?}" },
+    CommandInfo { id: "po.create", summary: "Create a non-posting purchase order for a vendor. {spec:{date, expected_date?, number?, vendor, ship_to?, lines, vat?, memo?, class?}}" },
+    CommandInfo { id: "po.update", summary: "Edit an unconverted purchase order. {id, spec}" },
+    CommandInfo { id: "po.setStatus", summary: "Set a purchase order's status: open or closed. {id, status}" },
+    CommandInfo { id: "po.delete", summary: "Delete a purchase order without a live linked bill. {id}" },
+    CommandInfo { id: "po.convertToBill", summary: "Convert a purchase order into a posted vendor bill and mark it Billed. {id, date, due_date?, number?}" },
 ];
 
 impl Command {
@@ -506,6 +570,16 @@ impl Command {
             Self::BudgetSet { .. } => "budget.set",
             Self::BudgetSetAccount { .. } => "budget.setAccount",
             Self::BudgetClear { .. } => "budget.clear",
+            Self::EstimateCreate { .. } => "estimate.create",
+            Self::EstimateUpdate { .. } => "estimate.update",
+            Self::EstimateSetStatus { .. } => "estimate.setStatus",
+            Self::EstimateDelete { .. } => "estimate.delete",
+            Self::EstimateConvertToInvoice { .. } => "estimate.convertToInvoice",
+            Self::PoCreate { .. } => "po.create",
+            Self::PoUpdate { .. } => "po.update",
+            Self::PoSetStatus { .. } => "po.setStatus",
+            Self::PoDelete { .. } => "po.delete",
+            Self::PoConvertToBill { .. } => "po.convertToBill",
         }
     }
 
@@ -584,6 +658,44 @@ impl Command {
             Self::BudgetSet { year, .. } => format!("Budget {year}"),
             Self::BudgetSetAccount { year, .. } => format!("Account Budget {year}"),
             Self::BudgetClear { year, .. } => format!("Clear Budget {year}"),
+            Self::EstimateCreate { spec } => {
+                if spec.number.trim().is_empty() {
+                    "New Estimate".into()
+                } else {
+                    format!("New Estimate {}", spec.number.trim())
+                }
+            }
+            Self::EstimateUpdate { spec, .. } => {
+                if spec.number.trim().is_empty() {
+                    "Edit Estimate".into()
+                } else {
+                    format!("Edit Estimate {}", spec.number.trim())
+                }
+            }
+            Self::EstimateSetStatus { status, .. } => {
+                format!("Estimate {}", status.label())
+            }
+            Self::EstimateDelete { .. } => "Delete Estimate".into(),
+            Self::EstimateConvertToInvoice { .. } => "Convert Estimate to Invoice".into(),
+            Self::PoCreate { spec } => {
+                if spec.number.trim().is_empty() {
+                    "New Purchase Order".into()
+                } else {
+                    format!("New Purchase Order {}", spec.number.trim())
+                }
+            }
+            Self::PoUpdate { spec, .. } => {
+                if spec.number.trim().is_empty() {
+                    "Edit Purchase Order".into()
+                } else {
+                    format!("Edit Purchase Order {}", spec.number.trim())
+                }
+            }
+            Self::PoSetStatus { status, .. } => {
+                format!("Purchase Order {}", status.label())
+            }
+            Self::PoDelete { .. } => "Delete Purchase Order".into(),
+            Self::PoConvertToBill { .. } => "Convert Purchase Order to Bill".into(),
         }
     }
 
@@ -1009,6 +1121,50 @@ impl Command {
                 c.clear_budget_period(year, start_month)?;
                 None
             }
+            Self::EstimateCreate { spec } => Some(c.add_estimate(spec)?.to_string()),
+            Self::EstimateUpdate { id, spec } => {
+                c.update_estimate(id, spec)?;
+                None
+            }
+            Self::EstimateSetStatus { id, status } => {
+                c.set_estimate_status(id, status)?;
+                None
+            }
+            Self::EstimateDelete { id } => {
+                c.delete_estimate(id)?;
+                None
+            }
+            Self::EstimateConvertToInvoice {
+                id,
+                date,
+                due_date,
+                number,
+            } => Some(
+                c.convert_estimate_to_invoice(id, date, due_date, &number)?
+                    .to_string(),
+            ),
+            Self::PoCreate { spec } => Some(c.add_purchase_order(spec)?.to_string()),
+            Self::PoUpdate { id, spec } => {
+                c.update_purchase_order(id, spec)?;
+                None
+            }
+            Self::PoSetStatus { id, status } => {
+                c.set_purchase_order_status(id, status)?;
+                None
+            }
+            Self::PoDelete { id } => {
+                c.delete_purchase_order(id)?;
+                None
+            }
+            Self::PoConvertToBill {
+                id,
+                date,
+                due_date,
+                number,
+            } => Some(
+                c.convert_po_to_bill(id, date, due_date, &number)?
+                    .to_string(),
+            ),
         })
     }
 }

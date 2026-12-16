@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, RichText};
 use ledgercraft_engine::{sample_company, Command, EngineError, Outcome, Session};
 use ledgercraft_file::FileError;
-use ledgercraft_ledger::{CustomerId, RecurringId, TxnId};
+use ledgercraft_ledger::{CustomerId, EstimateId, PurchaseOrderId, RecurringId, TxnId};
 
 use crate::bankimport::{self, ImportState};
 use crate::budget::{self, BudgetState};
@@ -15,6 +15,7 @@ use crate::importing::{
     self, ImportListsForm, ImportListsOutcome, ImportTxnsForm, ImportTxnsOutcome, OpeningState,
 };
 use crate::licenses::{LicenseTab, LicenseWindow};
+use crate::orders::{self, OrdersState};
 use crate::pages::{self, ListState, ReportState};
 use crate::prefs::{self, Prefs};
 use crate::recent::{AppState, WindowState};
@@ -93,6 +94,7 @@ pub struct LedgerApp {
     page: Page,
     forms: Forms,
     lists: ListState,
+    orders: OrdersState,
     budget: BudgetState,
     reports: ReportState,
     reconcile: ReconcileState,
@@ -230,6 +232,7 @@ impl LedgerApp {
             page: Page::Home,
             forms: Forms::default(),
             lists: ListState::default(),
+            orders: OrdersState::default(),
             budget: BudgetState::default(),
             reports: ReportState::default(),
             reconcile: ReconcileState::default(),
@@ -544,6 +547,7 @@ impl LedgerApp {
         }
         self.forms = Forms::default();
         self.lists = ListState::default();
+        self.orders = OrdersState::default();
         self.budget = BudgetState::default();
         self.reconcile = ReconcileState::default();
         self.bank_import = ImportState::default();
@@ -570,6 +574,7 @@ impl LedgerApp {
         self.password = None;
         self.forms = Forms::default();
         self.lists = ListState::default();
+        self.orders = OrdersState::default();
         self.budget = BudgetState::default();
         self.reconcile = ReconcileState::default();
         self.bank_import = ImportState::default();
@@ -747,6 +752,25 @@ impl LedgerApp {
                 self.forms.bill.vendor = Some(id);
                 self.page = Page::Form(FormKind::Bill);
             }
+            Action::EstimateFor(id) => {
+                if let Some(session) = &self.session {
+                    self.orders.new_estimate(session.company(), Some(id));
+                    self.page = Page::Estimates;
+                }
+            }
+            Action::PoFor(id) => {
+                if let Some(session) = &self.session {
+                    self.orders.new_po(session.company(), Some(id));
+                    self.page = Page::PurchaseOrders;
+                }
+            }
+            Action::VendorCreditFor(id) => {
+                if self.forms.vendor_credit.vendor != Some(id) {
+                    self.forms.vendor_credit.amounts.clear();
+                }
+                self.forms.vendor_credit.vendor = Some(id);
+                self.page = Page::Form(FormKind::VendorCredit);
+            }
             Action::PayVendor(id) => {
                 if self.forms.pay_bills.vendor != Some(id) {
                     self.forms.pay_bills.amounts.clear();
@@ -775,6 +799,8 @@ impl LedgerApp {
                 Err(e) => self.error(e),
             },
             Action::InvoicePdf(id) => self.save_invoice_pdf(id),
+            Action::EstimatePdf(id) => self.save_estimate_pdf(id),
+            Action::PoPdf(id) => self.save_po_pdf(id),
             Action::Statement(customer) => self.statement = Some(StatementForm::new(customer)),
             Action::FindTaxGroup(id) => self.find_tax_group(id),
             Action::VatReturn(from, to) => {
@@ -841,6 +867,7 @@ impl LedgerApp {
                     self.forms.reset(kind);
                 }
                 self.lists.reset(reset);
+                self.orders.reset(reset);
                 self.sales_tax.reset(reset);
                 self.recurring.reset(reset);
                 if reset == Reset::Budget {
@@ -934,6 +961,57 @@ impl LedgerApp {
                 return;
             }
         };
+        let Some(path) = dialogs::save_file(Folder::Pdf, ("PDF document", &["pdf"]), &name, None)
+        else {
+            return;
+        };
+        match std::fs::write(&path, bytes) {
+            Ok(()) => self.info(format!("Saved {}", file_name(&path))),
+            Err(e) => self.error(format!("Could not write {}: {e}", path.display())),
+        }
+    }
+
+    /// Asks where to save an estimate as a PDF, and writes it.
+    fn save_estimate_pdf(&mut self, id: EstimateId) {
+        let Some(company) = self.session.as_ref().map(Session::company) else {
+            return;
+        };
+        let name = ledgercraft_reports::estimate_pdf_name(company, id);
+        let bytes = match ledgercraft_reports::estimate_pdf(
+            company,
+            id,
+            crate::currency::current().symbol(),
+        ) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                self.error(e.to_string());
+                return;
+            }
+        };
+        let Some(path) = dialogs::save_file(Folder::Pdf, ("PDF document", &["pdf"]), &name, None)
+        else {
+            return;
+        };
+        match std::fs::write(&path, bytes) {
+            Ok(()) => self.info(format!("Saved {}", file_name(&path))),
+            Err(e) => self.error(format!("Could not write {}: {e}", path.display())),
+        }
+    }
+
+    /// Asks where to save a purchase order as a PDF, and writes it.
+    fn save_po_pdf(&mut self, id: PurchaseOrderId) {
+        let Some(company) = self.session.as_ref().map(Session::company) else {
+            return;
+        };
+        let name = ledgercraft_reports::po_pdf_name(company, id);
+        let bytes =
+            match ledgercraft_reports::po_pdf(company, id, crate::currency::current().symbol()) {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    self.error(e.to_string());
+                    return;
+                }
+            };
         let Some(path) = dialogs::save_file(Folder::Pdf, ("PDF document", &["pdf"]), &name, None)
         else {
             return;
@@ -1553,6 +1631,11 @@ impl LedgerApp {
                         if !has_company {
                             ui.disable();
                         }
+                        if ui.button("Estimates").clicked() {
+                            ui.close();
+                            self.page = Page::Estimates;
+                        }
+                        ui.separator();
                         for kind in [
                             FormKind::Invoice,
                             FormKind::SalesReceipt,
@@ -1578,7 +1661,12 @@ impl LedgerApp {
                         if !has_company {
                             ui.disable();
                         }
-                        for kind in [FormKind::Bill, FormKind::PayBills] {
+                        if ui.button("Purchase Orders").clicked() {
+                            ui.close();
+                            self.page = Page::PurchaseOrders;
+                        }
+                        ui.separator();
+                        for kind in [FormKind::Bill, FormKind::PayBills, FormKind::VendorCredit] {
                             if ui.button(kind.title()).clicked() {
                                 ui.close();
                                 self.page = Page::Form(kind);
@@ -1697,11 +1785,13 @@ impl LedgerApp {
                 // Places to go; forms are under Create below, on Home and in
                 // the menus.
                 let tax = self.tax_label();
-                let items: [(&str, Page); 9] = [
+                let items: [(&str, Page); 11] = [
                     ("Home", Page::Home),
                     ("Chart of Accounts", Page::Accounts),
                     ("Customers", Page::Customers),
+                    ("Estimates", Page::Estimates),
                     ("Vendors", Page::Vendors),
+                    ("Purchase Orders", Page::PurchaseOrders),
                     ("Products & Services", Page::Items),
                     ("Transactions", Page::Transactions),
                     (tax.as_str(), Page::SalesTax),
@@ -2314,6 +2404,15 @@ impl eframe::App for LedgerApp {
                         .show(ui, |ui| match page {
                             Page::Home => pages::home(ui, company, stripe, &mut actions),
                             Page::Items => pages::items(ui, company, &mut self.lists, &mut actions),
+                            Page::Estimates => {
+                                orders::estimates_page(ui, company, &mut self.orders, &mut actions)
+                            }
+                            Page::PurchaseOrders => orders::purchase_orders_page(
+                                ui,
+                                company,
+                                &mut self.orders,
+                                &mut actions,
+                            ),
                             Page::Classes => {
                                 pages::classes(ui, company, &mut self.lists, &mut actions)
                             }
@@ -2345,6 +2444,12 @@ impl eframe::App for LedgerApp {
                                 ui,
                                 company,
                                 &mut self.forms.pay_bills,
+                                &mut actions,
+                            ),
+                            Page::Form(FormKind::VendorCredit) => forms::vendor_credit(
+                                ui,
+                                company,
+                                &mut self.forms.vendor_credit,
                                 &mut actions,
                             ),
                             Page::Form(FormKind::Check) => {

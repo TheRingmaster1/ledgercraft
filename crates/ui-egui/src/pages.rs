@@ -356,7 +356,9 @@ impl ListState {
             | Reset::NewTax
             | Reset::NewTaxGroup
             | Reset::NewTaxRate
-            | Reset::PayTax => {}
+            | Reset::PayTax
+            | Reset::Estimate
+            | Reset::PurchaseOrder => {}
         }
     }
 }
@@ -473,7 +475,7 @@ const CUSTOMERS: FlowCard = FlowCard {
     // Invoices are paid, then deposited; sales receipts are paid on the
     // spot and go straight to the deposit; credit left can be refunded.
     arrows: &[(0, 1), (1, 2), (3, 2), (4, 5)],
-    links: &[],
+    links: &[("Estimates", Go::Page(Page::Estimates))],
 };
 
 const VENDORS: FlowCard = FlowCard {
@@ -481,11 +483,13 @@ const VENDORS: FlowCard = FlowCard {
     title_go: Some(Go::Page(Page::Vendors)),
     blurb: "Bills to pay later, or pay on the spot by check or card.",
     steps: &[
-        step("Enter Bills", 0, 0, form(FormKind::Bill)),
-        step("Pay Bills", 1, 0, form(FormKind::PayBills)),
+        step("Purchase Orders", 0, 0, Go::Page(Page::PurchaseOrders)),
+        step("Enter Bills", 1, 0, form(FormKind::Bill)),
+        step("Pay Bills", 2, 0, form(FormKind::PayBills)),
         step("Write Checks", 0, 1, form(FormKind::Check)),
+        minor("Vendor Credits", 1, 1, form(FormKind::VendorCredit)),
     ],
-    arrows: &[(0, 1)],
+    arrows: &[(0, 1), (1, 2)],
     links: &[],
 };
 
@@ -1308,7 +1312,7 @@ pub(crate) fn customers(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut V
                     if vat_on {
                         widgets::column_header(ui, c.vat_label());
                     }
-                    for _ in 0..4 {
+                    for _ in 0..5 {
                         widgets::column_header(ui, "");
                     }
                     ui.end_row();
@@ -1341,6 +1345,9 @@ pub(crate) fn customers(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut V
                         {
                             s.editing_customer =
                                 Some((x.id, ContactInput::from_contact(&x.contact)));
+                        }
+                        if ui.small_button("Estimate").clicked() {
+                            out.push(Action::EstimateFor(x.id));
                         }
                         if ui.small_button("Invoice").clicked() {
                             out.push(Action::InvoiceFor(x.id));
@@ -1395,7 +1402,7 @@ pub(crate) fn vendors(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec
                     if vat_on {
                         widgets::column_header(ui, c.vat_label());
                     }
-                    for _ in 0..3 {
+                    for _ in 0..5 {
                         widgets::column_header(ui, "");
                     }
                     ui.end_row();
@@ -1425,8 +1432,14 @@ pub(crate) fn vendors(ui: &mut Ui, c: &Company, s: &mut ListState, out: &mut Vec
                         {
                             s.editing_vendor = Some((x.id, ContactInput::from_contact(&x.contact)));
                         }
+                        if ui.small_button("P.O.").clicked() {
+                            out.push(Action::PoFor(x.id));
+                        }
                         if ui.small_button("Enter bill").clicked() {
                             out.push(Action::BillFrom(x.id));
+                        }
+                        if ui.small_button("Credit").clicked() {
+                            out.push(Action::VendorCreditFor(x.id));
                         }
                         if ui.small_button("Pay").clicked() {
                             out.push(Action::PayVendor(x.id));

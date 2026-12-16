@@ -164,7 +164,10 @@ support and offered to test it. See docs/vat.md.
 
 ## Later (M3: small business)
 
-* Inventory (average cost), purchase orders, estimates → invoices
+* Inventory (average cost)
+* ~~Estimates → invoices, purchase orders → bills, and vendor credits~~ (done:
+  Estimates and Purchase Orders pages with PDFs and single-step conversion,
+  Enter Vendor Credit form, CLI `estimate-pdf` and `po-pdf`)
 * ~~Recurring transactions and reminders~~ (done)
 * ~~Budgets; P&L by customer, by month~~ (done: P&L by class in M2.8; P&L by Month, P&L by Customer, Lists > Budgets and Budget vs. Actual)
 * ~~Cash vs. Accrual reporting, Statement of Cash Flows, and Previous Period / Previous Year comparisons~~ (done: UI, CLI and `.xlsx`/CSV)

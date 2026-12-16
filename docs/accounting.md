@@ -14,6 +14,7 @@ postings of every transaction sum to zero.
 | Make Deposit | Bank (total) | each line's account (often Undeposited Funds) |
 | Enter Bill | each line's expense/asset account | Accounts Payable (total), name = vendor |
 | Pay Bills | Accounts Payable | Bank or credit card |
+| Vendor Credit | Accounts Payable (total), name = vendor | each line's expense/asset account (input VAT if VAT) |
 | Write Check / Expense | each line's account | Bank or credit card (total) |
 | Journal Entry | as entered | as entered (must balance; AR/AP lines need a name) |
 
@@ -140,11 +141,13 @@ Accrual. When a report is run on Cash basis (`Basis: Cash` or `--basis cash`),
 LedgerCraft builds a balanced cash-basis posting stream from the same recorded
 transactions without altering the books:
 
-* Unpaid invoices, bills and credit memos emit no postings on their document dates.
+* Unpaid invoices, bills, credit memos and vendor credits emit no postings on their
+  document dates.
 * Payments (`ReceivePayment`), bill payments (`PayBill`) and refunds (`Refund`)
   recognize income, expenses and taxes on the payment or refund date, allocated
   proportionally across the paid document's non-A/R, non-A/P lines using exact
-  cumulative integer largest-remainder rounding.
+  cumulative integer largest-remainder rounding (with applied vendor credits
+  netting down a bill's recognized expense on payment).
 * Any unapplied customer or vendor payment remains on Accounts Receivable or
   Accounts Payable until applied, and non-invoice/bill transactions (checks,
   sales receipts, deposits, journal entries) post normally.
@@ -161,3 +164,28 @@ Net Income to the net change in `Bank` cash accounts over the selected period:
 * **Financing Activities**: net cash impact of Long Term Liabilities and Equity accounts.
 * **Ending Cash**: equals `Cash at beginning of period + Net cash increase for period`
   and matches the sum of all `Bank` balances as of the period end date.
+
+## Vendor credits
+
+A vendor credit (`VendorCredit`) is the Accounts Payable counterpart of a customer
+credit memo: it debits Accounts Payable (with the vendor name), credits each line's
+expense or asset account (net of VAT), and reverses input VAT if the company uses
+VAT. Credits can be applied to the vendor's open bills on entry (`applied`), which
+lowers those bills' open balances and A/P Aging immediately; any unapplied
+credit stays on the vendor's Accounts Payable balance and is listed on A/P Aging.
+A vendor credit cannot apply more than a bill's remaining open balance or more
+than its own total.
+
+## Estimates and purchase orders
+
+Customer **Estimates** and vendor **Purchase Orders** are non-posting planning
+documents: saving, editing or changing their status (`Open`, `Accepted`, `Declined`,
+`Closed`) creates zero journal postings and has no effect on financial reports,
+open balances or VAT returns.
+
+When ready, converting an estimate (`estimate.convertToInvoice`) or purchase order
+(`po.convertToBill`) creates a posted Invoice or Bill dated on the conversion
+date (subject to closing-date protection), links the source order via
+`converted_to`, and advances its status to `Invoiced` or `Billed`. Voiding the
+resulting invoice or bill allows the order to be reopened or converted again.
+

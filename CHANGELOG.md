@@ -8,6 +8,24 @@ docs/releasing.md.
 
 ## [Unreleased]
 
+### Added (Estimates, Purchase Orders & Vendor Credits)
+- **Estimates -> Invoices**: non-posting customer quotes (`estimate.create`,
+  `estimate.update`, `estimate.setStatus`, `estimate.delete`,
+  `estimate.convertToInvoice`) with `Open`/`Accepted`/`Declined`/`Invoiced`/`Closed`
+  workflow, sales tax and VAT support, PDF export (`PDF` button and
+  `ledgercraft-cli estimate-pdf`), one-click conversion into a live Invoice,
+  and sample company estimates (`1001`, `1002`).
+- **Purchase Orders -> Bills**: non-posting vendor orders (`po.create`,
+  `po.update`, `po.setStatus`, `po.delete`, `po.convertToBill`) with
+  `Open`/`Billed`/`Closed` lifecycle, VAT support, PDF export (`PDF` button and
+  `ledgercraft-cli po-pdf`), one-click conversion into a posted Bill, and sample
+  purchase orders (`1001`, `1002`).
+- **Vendor Credits** (`TxnBody::VendorCredit`, `Enter Vendor Credit` form): debits
+  Accounts Payable and credits expense/asset accounts net of input VAT, applies
+  to open vendor bills, updates A/P Aging, VAT returns and Cash-basis reporting,
+  and integrates into vendor quick actions, Home flowcards, list merging, and
+  the in-app tutorial.
+
 ### Added (VAT and GST)
 - Default VAT/GST code per customer, vendor and product/service item (including
   an explicit **No VAT** default for unregistered suppliers or disbursements),

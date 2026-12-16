@@ -80,7 +80,10 @@ impl Company {
 
         for t in txns {
             match &t.body {
-                TxnBody::Invoice(_) | TxnBody::Bill(_) | TxnBody::CreditMemo(_) => {}
+                TxnBody::Invoice(_)
+                | TxnBody::Bill(_)
+                | TxnBody::CreditMemo(_)
+                | TxnBody::VendorCredit(_) => {}
                 TxnBody::Journal(_)
                 | TxnBody::Check(_)
                 | TxnBody::Deposit(_)
@@ -1000,5 +1003,96 @@ mod tests {
         // Cash income increases by exactly the $80 cash collected (previous $60 + $80 = $140).
         assert_eq!(bal2(sales), Money::from_dollars(-140));
         assert_eq!(bal2(checking), Money::from_dollars(150));
+    }
+
+    #[test]
+    fn vendor_credit_applied_to_bill_recognizes_net_cash_paid() {
+        use crate::VendorCredit;
+        let mut c = Company::with_default_accounts("VC Cash Co");
+        let id = |c: &Company, name: &str| c.account_by_name(name).unwrap().id;
+        let checking = id(&c, "Checking");
+        let ap = id(&c, "Accounts Payable");
+        let supplies = id(&c, "Office Supplies");
+        let vend = c
+            .add_vendor(Contact {
+                name: "Hardware Supply".into(),
+                ..Contact::default()
+            })
+            .unwrap();
+
+        let bill_id = c
+            .post(
+                d("2026-06-01"),
+                "B-10",
+                "",
+                TxnBody::Bill(Bill {
+                    vendor: vend,
+                    due_date: d("2026-07-01"),
+                    ap_account: ap,
+                    lines: vec![AccountLine {
+                        account: supplies,
+                        description: "Hardware".into(),
+                        amount: Money::from_dollars(100),
+                    }],
+                    vat: None,
+                }),
+            )
+            .unwrap();
+        // $30 vendor credit applied directly to B-10.
+        c.post(
+            d("2026-06-05"),
+            "VC-1",
+            "",
+            TxnBody::VendorCredit(VendorCredit {
+                vendor: vend,
+                ap_account: ap,
+                lines: vec![AccountLine {
+                    account: supplies,
+                    description: "Returned damaged hinge".into(),
+                    amount: Money::from_dollars(30),
+                }],
+                applied: vec![Applied {
+                    txn: bill_id,
+                    amount: Money::from_dollars(30),
+                }],
+                vat: None,
+            }),
+        )
+        .unwrap();
+
+        // Unpaid before cash leaves -> no cash entries yet.
+        assert!(c.ledger_entries_for(AccountingBasis::Cash).is_empty());
+        assert_eq!(c.open_balance(bill_id, None), Money::from_dollars(70));
+
+        // Pay the remaining $70.
+        c.post(
+            d("2026-06-10"),
+            "1055",
+            "",
+            TxnBody::PayBill(PayBill {
+                vendor: vend,
+                pay_from: checking,
+                ap_account: ap,
+                amount: Money::from_dollars(70),
+                applied: vec![Applied {
+                    txn: bill_id,
+                    amount: Money::from_dollars(70),
+                }],
+            }),
+        )
+        .unwrap();
+
+        let cash = c.ledger_entries_for(AccountingBasis::Cash);
+        for (txn, total) in post_sum_by_txn(&cash) {
+            assert_eq!(total, Money::ZERO, "txn {txn} unbalanced");
+        }
+        let bal = |acct: AccountId| {
+            cash.iter()
+                .filter(|e| e.posting.account == acct)
+                .fold(Money::ZERO, |acc, e| acc.saturating_add(e.posting.amount))
+        };
+        assert_eq!(bal(supplies), Money::from_dollars(70));
+        assert_eq!(bal(checking), Money::from_dollars(-70));
+        assert_eq!(bal(ap), Money::ZERO);
     }
 }

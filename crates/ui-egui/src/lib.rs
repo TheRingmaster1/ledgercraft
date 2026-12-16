@@ -16,6 +16,7 @@ mod forms;
 mod hints;
 mod importing;
 mod licenses;
+mod orders;
 mod pages;
 mod prefs;
 mod recent;
@@ -33,7 +34,7 @@ mod widgets;
 pub use app::LedgerApp;
 
 use ledgercraft_engine::Command;
-use ledgercraft_ledger::{AccountId, CustomerId, TxnId, VendorId};
+use ledgercraft_ledger::{AccountId, CustomerId, EstimateId, PurchaseOrderId, TxnId, VendorId};
 
 /// Where the main area is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +45,8 @@ pub(crate) enum Page {
     Customers,
     Vendors,
     Items,
+    Estimates,
+    PurchaseOrders,
     Transactions,
     Reports,
     Reconcile,
@@ -63,6 +66,7 @@ pub(crate) enum FormKind {
     ReceivePayment,
     Bill,
     PayBills,
+    VendorCredit,
     Check,
     Deposit,
     Journal,
@@ -78,6 +82,7 @@ impl FormKind {
             Self::ReceivePayment => "Receive Payment",
             Self::Bill => "Enter Bill",
             Self::PayBills => "Pay Bills",
+            Self::VendorCredit => "Enter Vendor Credit",
             Self::Check => "Write Check / Expense",
             Self::Deposit => "Make Deposit",
             Self::Journal => "Journal Entry",
@@ -115,6 +120,8 @@ pub(crate) enum Reset {
     VatSettings,
     VatAdjustment,
     PayVat,
+    Estimate,
+    PurchaseOrder,
 }
 
 // `Run` carries a whole `Command` (contacts are large); a handful per frame is fine.
@@ -136,8 +143,11 @@ pub(crate) enum Action {
         balance: ledgercraft_core::Money,
     },
     InvoiceFor(CustomerId),
+    EstimateFor(CustomerId),
     PaymentFrom(CustomerId),
     BillFrom(VendorId),
+    PoFor(VendorId),
+    VendorCreditFor(VendorId),
     PayVendor(VendorId),
     Error(String),
     /// A form was cleared: drop any message about what was in it.
@@ -166,6 +176,10 @@ pub(crate) enum Action {
     },
     /// Save a recorded invoice as a PDF, asking where.
     InvoicePdf(TxnId),
+    /// Save an estimate as a PDF, asking where.
+    EstimatePdf(EstimateId),
+    /// Save a purchase order as a PDF, asking where.
+    PoPdf(PurchaseOrderId),
     /// Customers > Create Statement…, for this customer if one is given.
     Statement(Option<CustomerId>),
     /// Customers > Sales tax > Find from address.

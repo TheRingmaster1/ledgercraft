@@ -34,46 +34,46 @@ pub(crate) const RED: Rgb = Rgb(0.75, 0.15, 0.15);
 pub(crate) const GREEN: Rgb = Rgb(0.12, 0.50, 0.27);
 
 /// What a printed invoice line shows.
-struct PrintLine {
+pub(crate) struct PrintLine {
     /// The item's name, in bold above the description; empty without an item.
-    head: String,
-    description: String,
-    qty: String,
-    rate: String,
-    amount: String,
+    pub(crate) head: String,
+    pub(crate) description: String,
+    pub(crate) qty: String,
+    pub(crate) rate: String,
+    pub(crate) amount: String,
 }
 
 /// One line of the totals block.
-struct TotalLine {
-    label: String,
-    amount: String,
-    strong: bool,
+pub(crate) struct TotalLine {
+    pub(crate) label: String,
+    pub(crate) amount: String,
+    pub(crate) strong: bool,
 }
 
 /// Everything the page shows, gathered from the books first.
-struct Sheet {
+pub(crate) struct Sheet {
     /// The template's colours and style.
-    look: Look,
+    pub(crate) look: Look,
     /// The company's logo, drawn as image 0.
-    logo: Option<Image>,
-    /// INVOICE, SALES RECEIPT or CREDIT MEMO.
-    heading: &'static str,
-    /// Invoice, Sales Receipt or Credit Memo, for "continued" lines.
-    kind: &'static str,
-    /// BILL TO, SOLD TO or CREDIT TO.
-    to_label: &'static str,
-    company: String,
-    company_lines: Vec<String>,
-    number: String,
-    void: bool,
-    paid: bool,
-    facts: Vec<(&'static str, String)>,
-    bill_to: Vec<String>,
+    pub(crate) logo: Option<Image>,
+    /// INVOICE, SALES RECEIPT, CREDIT MEMO, ESTIMATE or PURCHASE ORDER.
+    pub(crate) heading: &'static str,
+    /// Invoice, Sales Receipt, Credit Memo, Estimate or Purchase Order, for "continued" lines.
+    pub(crate) kind: &'static str,
+    /// BILL TO, SOLD TO, CREDIT TO, PREPARED FOR or VENDOR.
+    pub(crate) to_label: &'static str,
+    pub(crate) company: String,
+    pub(crate) company_lines: Vec<String>,
+    pub(crate) number: String,
+    pub(crate) void: bool,
+    pub(crate) paid: bool,
+    pub(crate) facts: Vec<(&'static str, String)>,
+    pub(crate) bill_to: Vec<String>,
     /// Where the goods go, when not to the bill-to address.
-    ship_to: Vec<String>,
-    lines: Vec<PrintLine>,
-    totals: Vec<TotalLine>,
-    memo: String,
+    pub(crate) ship_to: Vec<String>,
+    pub(crate) lines: Vec<PrintLine>,
+    pub(crate) totals: Vec<TotalLine>,
+    pub(crate) memo: String,
 }
 
 /// Whether a transaction prints as a PDF: invoices, sales receipts and
@@ -174,6 +174,79 @@ pub(crate) fn bill_to(c: &Company, customer: CustomerId) -> Vec<String> {
     bill_to
 }
 
+pub(crate) fn sale_print_lines(
+    c: &Company,
+    sale_lines: &[ledgercraft_ledger::SalesLine],
+    currency: &str,
+) -> Vec<PrintLine> {
+    let money = |m: Money| m.format_with(currency);
+    sale_lines
+        .iter()
+        .map(|l| {
+            let head = l
+                .item
+                .and_then(|id| c.item(id))
+                .map(|i| i.spec.name.trim().to_string())
+                .unwrap_or_default();
+            let mut description = l.description.trim().to_string();
+            if description == head {
+                description.clear();
+            }
+            let amount = l.amount();
+            // A line with no price is a note: it shows only its words.
+            let note = l.rate.is_zero() && amount.is_some_and(Money::is_zero);
+            PrintLine {
+                head,
+                description,
+                qty: if note {
+                    String::new()
+                } else {
+                    l.qty.to_string()
+                },
+                rate: if note { String::new() } else { money(l.rate) },
+                amount: match amount {
+                    Some(a) if !note => money(a),
+                    _ => String::new(),
+                },
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn push_vat_totals(
+    c: &Company,
+    detail: &ledgercraft_ledger::VatDetail,
+    net_subtotal: Money,
+    currency: &str,
+    totals: &mut Vec<TotalLine>,
+) {
+    let money = |m: Money| m.format_with(currency);
+    let label = c.vat_label();
+    totals.push(TotalLine {
+        label: format!("Subtotal (excl. {label})"),
+        amount: money(net_subtotal),
+        strong: false,
+    });
+    // One line per rate charged, zero-rated and exempt lines left out.
+    let mut by_rate: Vec<(ledgercraft_ledger::TaxRate, Money)> = Vec::new();
+    for l in detail.lines.iter().filter(|l| !l.rate.is_zero()) {
+        match by_rate.iter_mut().find(|(r, _)| *r == l.rate) {
+            Some((_, m)) => *m = m.saturating_add(l.vat),
+            None => by_rate.push((l.rate, l.vat)),
+        }
+    }
+    if by_rate.is_empty() {
+        by_rate.push((ledgercraft_ledger::TaxRate::ZERO, Money::ZERO));
+    }
+    for (rate, amount) in by_rate {
+        totals.push(TotalLine {
+            label: format!("{label} ({rate})"),
+            amount: money(amount),
+            strong: false,
+        });
+    }
+}
+
 fn gather(c: &Company, t: &Transaction, sale: &Sale<'_>, currency: &str) -> Result<Sheet, String> {
     let money = |m: Money| m.format_with(currency);
     let too_large = || format!("The {} total is too large to print.", t.body.label());
@@ -238,65 +311,12 @@ fn gather(c: &Company, t: &Transaction, sale: &Sale<'_>, currency: &str) -> Resu
         _ => {}
     }
 
-    let lines = sale
-        .lines
-        .iter()
-        .map(|l| {
-            let head = l
-                .item
-                .and_then(|id| c.item(id))
-                .map(|i| i.spec.name.trim().to_string())
-                .unwrap_or_default();
-            let mut description = l.description.trim().to_string();
-            if description == head {
-                description.clear();
-            }
-            let amount = l.amount();
-            // A line with no price is a note: it shows only its words.
-            let note = l.rate.is_zero() && amount.is_some_and(Money::is_zero);
-            PrintLine {
-                head,
-                description,
-                qty: if note {
-                    String::new()
-                } else {
-                    l.qty.to_string()
-                },
-                rate: if note { String::new() } else { money(l.rate) },
-                amount: match amount {
-                    Some(a) if !note => money(a),
-                    _ => String::new(),
-                },
-            }
-        })
-        .collect();
+    let lines = sale_print_lines(c, sale.lines, currency);
 
     let mut totals = Vec::new();
     if let Some(detail) = sale.vat {
-        let label = c.vat_label();
-        totals.push(TotalLine {
-            label: format!("Subtotal (excl. {label})"),
-            amount: money(sale.net_subtotal().ok_or_else(too_large)?),
-            strong: false,
-        });
-        // One line per rate charged, zero-rated and exempt lines left out.
-        let mut by_rate: Vec<(ledgercraft_ledger::TaxRate, Money)> = Vec::new();
-        for l in detail.lines.iter().filter(|l| !l.rate.is_zero()) {
-            match by_rate.iter_mut().find(|(r, _)| *r == l.rate) {
-                Some((_, m)) => *m = m.saturating_add(l.vat),
-                None => by_rate.push((l.rate, l.vat)),
-            }
-        }
-        if by_rate.is_empty() {
-            by_rate.push((ledgercraft_ledger::TaxRate::ZERO, Money::ZERO));
-        }
-        for (rate, amount) in by_rate {
-            totals.push(TotalLine {
-                label: format!("{label} ({rate})"),
-                amount: money(amount),
-                strong: false,
-            });
-        }
+        let net_sub = sale.net_subtotal().ok_or_else(too_large)?;
+        push_vat_totals(c, detail, net_sub, currency, &mut totals);
     }
     if let Some(tax) = sale.tax {
         totals.push(TotalLine {
@@ -384,7 +404,7 @@ fn gather(c: &Company, t: &Transaction, sale: &Sale<'_>, currency: &str) -> Resu
     })
 }
 
-fn layout(s: &Sheet) -> Vec<Page> {
+pub(crate) fn layout(s: &Sheet) -> Vec<Page> {
     let mut pages = vec![Page::default()];
     let mut y = first_page_top(page_mut(&mut pages), s);
 

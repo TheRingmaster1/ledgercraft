@@ -15,11 +15,11 @@
 use ledgercraft_core::{Date, Money, Qty};
 use ledgercraft_ledger::{
     tax_payment_memo, AccountId, AccountLine, AccountType, Address, Applied, BankRule, Bill,
-    BudgetLine, Check, Company, Contact, CreditMemo, CustomerId, CustomerTax, Deposit, Frequency,
-    Invoice, InvoiceTax, ItemId, ItemKind, ItemSpec, JournalEntry, JournalLine, LedgerError,
-    LedgerResult, Logo, Party, PayBill, ReceivePayment, RecurringMode, RecurringSpec, Refund,
-    SalesLine, SalesReceipt, TaxGroupId, TaxRate, TxnBody, TxnClassId, TxnId, TxnTemplate,
-    VendorId,
+    BudgetLine, Check, Company, Contact, CreditMemo, CustomerId, CustomerTax, Deposit,
+    EstimateSpec, EstimateStatus, Frequency, Invoice, InvoiceTax, ItemId, ItemKind, ItemSpec,
+    JournalEntry, JournalLine, LedgerError, LedgerResult, Logo, Party, PayBill, PoLine,
+    PurchaseOrderSpec, ReceivePayment, RecurringMode, RecurringSpec, Refund, SalesLine,
+    SalesReceipt, TaxGroupId, TaxRate, TxnBody, TxnClassId, TxnId, TxnTemplate, VendorId,
 };
 
 fn d(y: i32, m: u32, day: u32) -> LedgerResult<Date> {
@@ -2203,5 +2203,110 @@ fn rest_of_year(
     // September are reconciled; Checking is left for the Reconcile lesson.
     reconcile_all(c, card, d(2026, 8, 31)?)?;
     reconcile_all(c, savings, d(2026, 9, 30)?)?;
+
+    // Non-posting estimates and purchase orders, ready to convert into invoices and bills.
+    let est_tax = c.invoice_tax(provo, d(2026, 10, 14)?, dollars(2_400 + 325 * 6))?;
+    c.add_estimate(EstimateSpec {
+        date: d(2026, 10, 14)?,
+        expiration_date: Some(d(2026, 11, 13)?),
+        number: "1001".into(),
+        customer: maple,
+        ship_to: None,
+        lines: vec![
+            SalesLine {
+                item: Some(table),
+                description: "Walnut tasting table".into(),
+                qty: Qty::ONE,
+                rate: dollars(2_400),
+                account: sales,
+                taxable: true,
+            },
+            SalesLine {
+                item: Some(chair),
+                description: "Matching dining chairs".into(),
+                qty: Qty::from_whole(6),
+                rate: dollars(325),
+                account: sales,
+                taxable: true,
+            },
+            SalesLine {
+                item: Some(delivery),
+                description: "Delivery and set-up".into(),
+                qty: Qty::ONE,
+                rate: dollars(75),
+                account: sales,
+                taxable: false,
+            },
+        ],
+        tax: Some(est_tax),
+        vat: None,
+        memo: "Includes delivery before 7 a.m.".into(),
+        class: None,
+    })?;
+    let harbor_est = c.add_estimate(EstimateSpec {
+        date: d(2026, 10, 18)?,
+        expiration_date: Some(d(2026, 11, 17)?),
+        number: "1002".into(),
+        customer: harbor,
+        ship_to: None,
+        lines: vec![
+            SalesLine {
+                item: Some(bookshelf),
+                description: "Showroom display shelving".into(),
+                qty: Qty::from_whole(2),
+                rate: dollars(890),
+                account: sales,
+                taxable: false,
+            },
+            SalesLine {
+                item: Some(design),
+                description: "Custom showroom drafting".into(),
+                qty: Qty::from_whole(4),
+                rate: dollars(85),
+                account: service,
+                taxable: false,
+            },
+        ],
+        tax: None,
+        vat: None,
+        memo: "Exempt resale quote".into(),
+        class: None,
+    })?;
+    c.set_estimate_status(harbor_est, EstimateStatus::Accepted)?;
+
+    c.add_purchase_order(PurchaseOrderSpec {
+        date: d(2026, 10, 15)?,
+        expected_date: Some(d(2026, 10, 29)?),
+        number: "1001".into(),
+        vendor: lumber,
+        ship_to: None,
+        lines: vec![PoLine {
+            item: None,
+            account: cogs,
+            description: "Kiln-dried black walnut boards (bd ft)".into(),
+            qty: Qty::from_whole(120),
+            rate: dollars(14),
+        }],
+        vat: None,
+        memo: "For Maple Street Cafe tasting table".into(),
+        class: None,
+    })?;
+    c.add_purchase_order(PurchaseOrderSpec {
+        date: d(2026, 10, 19)?,
+        expected_date: Some(d(2026, 10, 26)?),
+        number: "1002".into(),
+        vendor: hardware,
+        ship_to: None,
+        lines: vec![PoLine {
+            item: None,
+            account: supplies,
+            description: "Brass table hardware and satin oil finish".into(),
+            qty: Qty::from_whole(6),
+            rate: dollars(42),
+        }],
+        vat: None,
+        memo: "Shop restock".into(),
+        class: None,
+    })?;
     Ok(())
 }

@@ -111,6 +111,12 @@ pub struct Company {
     /// Monthly account budgets keyed by calendar year.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub budgets: Vec<crate::Budget>,
+    /// Non-posting customer estimates / quotes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub estimates: Vec<crate::Estimate>,
+    /// Non-posting vendor purchase orders.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub purchase_orders: Vec<crate::PurchaseOrder>,
     #[serde(default)]
     next_id: u64,
 }
@@ -149,6 +155,8 @@ impl Company {
             vat_codes: Vec::new(),
             vat_adjustments: Vec::new(),
             budgets: Vec::new(),
+            estimates: Vec::new(),
+            purchase_orders: Vec::new(),
             next_id: 0,
         }
     }
@@ -203,6 +211,8 @@ impl Company {
             .chain(self.recurring.iter().map(|r| r.id.0))
             .chain(self.vat_codes.iter().map(|c| c.id.0))
             .chain(self.vat_adjustments.iter().map(|a| a.id.0))
+            .chain(self.estimates.iter().map(|e| e.id.0))
+            .chain(self.purchase_orders.iter().map(|p| p.id.0))
             .max()
             .unwrap_or(0);
         self.next_id = self.next_id.max(max);
@@ -582,7 +592,7 @@ impl Company {
         Ok(a)
     }
 
-    fn require_customer(&self, id: CustomerId) -> LedgerResult<&Customer> {
+    pub(crate) fn require_customer(&self, id: CustomerId) -> LedgerResult<&Customer> {
         let c = self
             .customer(id)
             .ok_or_else(|| LedgerError::NotFound(format!("Customer {id}")))?;
@@ -592,7 +602,7 @@ impl Company {
         Ok(c)
     }
 
-    fn require_vendor(&self, id: VendorId) -> LedgerResult<&Vendor> {
+    pub(crate) fn require_vendor(&self, id: VendorId) -> LedgerResult<&Vendor> {
         let v = self
             .vendor(id)
             .ok_or_else(|| LedgerError::NotFound(format!("Vendor {id}")))?;
@@ -609,7 +619,7 @@ impl Company {
         }
     }
 
-    fn check_expense_lines(&self, lines: &[AccountLine]) -> LedgerResult<Money> {
+    pub(crate) fn check_expense_lines(&self, lines: &[AccountLine]) -> LedgerResult<Money> {
         if lines.is_empty() {
             return Err(LedgerError::Required("At least one line"));
         }
@@ -669,7 +679,7 @@ impl Company {
 
     /// Checks the lines and tax of an invoice, sales receipt or credit memo;
     /// returns its total. `what` names the total in the error.
-    fn check_sale(&self, sale: &Sale<'_>, what: &'static str) -> LedgerResult<Money> {
+    pub(crate) fn check_sale(&self, sale: &Sale<'_>, what: &'static str) -> LedgerResult<Money> {
         if sale.lines.is_empty() {
             return Err(LedgerError::Required("At least one line"));
         }
@@ -858,6 +868,32 @@ impl Company {
                 )?;
                 self.check_expense_lines(&b.lines)?;
             }
+            TxnBody::VendorCredit(vc) => {
+                self.require_vendor(vc.vendor)?;
+                self.require_kind(
+                    vc.ap_account,
+                    |k| k == AccountType::AccountsPayable,
+                    "an Accounts Payable account",
+                )?;
+                self.check_expense_lines(&vc.lines)?;
+                let total = vc.total().ok_or(LedgerError::Overflow)?;
+                let vendor = vc.vendor;
+                self.check_applications(
+                    &vc.applied,
+                    total,
+                    |b| matches!(b, TxnBody::Bill(bill) if bill.vendor == vendor),
+                    editing,
+                )?;
+                let paid_back = editing.map_or(Money::ZERO, |id| self.paid_against(id));
+                let used = Money::checked_sum(vc.applied.iter().map(|a| a.amount))
+                    .and_then(|s| s.checked_add(paid_back))
+                    .ok_or(LedgerError::Overflow)?;
+                if used > total {
+                    return Err(LedgerError::Invalid(format!(
+                        "the credit of {total} is less than the {used} it applies"
+                    )));
+                }
+            }
             TxnBody::PayBill(p) => {
                 self.require_vendor(p.vendor)?;
                 self.require_kind(
@@ -974,6 +1010,7 @@ impl Company {
                 TxnBody::Invoice(i) => i.total(),
                 TxnBody::Bill(b) => b.total(),
                 TxnBody::CreditMemo(m) => m.total(),
+                TxnBody::VendorCredit(vc) => vc.total(),
                 _ => None,
             }
             .unwrap_or(Money::ZERO);
@@ -1090,12 +1127,17 @@ impl Company {
             TxnBody::Invoice(i) => i.total(),
             TxnBody::Bill(b) => b.total(),
             TxnBody::CreditMemo(m) => m.total(),
+            TxnBody::VendorCredit(vc) => vc.total(),
             _ => None,
         }
         .unwrap_or(Money::ZERO);
-        // A credit memo's own credit is also used up by the invoices it pays.
+        // A credit memo's or vendor credit's own balance is also used up by what it applies to.
         let used_here = match &t.body {
             TxnBody::CreditMemo(m) if ignore != Some(doc) => m
+                .applied
+                .iter()
+                .fold(Money::ZERO, |acc, a| acc.saturating_add(a.amount)),
+            TxnBody::VendorCredit(vc) if ignore != Some(doc) => vc
                 .applied
                 .iter()
                 .fold(Money::ZERO, |acc, a| acc.saturating_add(a.amount)),
@@ -1147,7 +1189,19 @@ impl Company {
         )
     }
 
-    /// Open bills as the bill payment being edited (`editing`) sees them.
+    /// A vendor's vendor credits with unapplied credit remaining.
+    pub fn open_vendor_credits_for(
+        &self,
+        vendor: VendorId,
+        editing: Option<TxnId>,
+    ) -> Vec<(&Transaction, Money)> {
+        self.open_docs(
+            |b| matches!(b, TxnBody::VendorCredit(vc) if vc.vendor == vendor),
+            editing,
+        )
+    }
+
+    /// Open bills as the bill payment or vendor credit being edited (`editing`) sees them.
     pub fn open_bills_for(
         &self,
         vendor: VendorId,

@@ -630,6 +630,44 @@ const LESSONS: &[Lesson] = &[
         ],
     },
     Lesson {
+        title: "Estimates, purchase orders and vendor credits",
+        blocks: &[
+            Text(
+                "Estimates and purchase orders plan work before any money hits the books. \
+                 Neither posts journal entries until you convert it to an invoice or a bill.",
+            ),
+            Heading("Estimates -> Invoices"),
+            Steps(&[
+                "Open Customers > Estimates (or the Estimates link on Home) and click New \
+                 estimate.",
+                "Choose the customer, add lines, and save. You can export the quote as a PDF \
+                 and mark it Accepted or Declined.",
+                "When the customer approves, click Convert to Invoice. LedgerCraft copies every \
+                 line and tax onto a live invoice and marks the estimate Invoiced.",
+            ]),
+            Heading("Purchase Orders -> Bills"),
+            Steps(&[
+                "Open Vendors > Purchase Orders, click New purchase order, pick the vendor \
+                 and the expected items or expenses, and save (or export a PDF).",
+                "When the order arrives, click Convert to Bill to record a posted Accounts \
+                 Payable bill with a single click.",
+            ]),
+            Heading("Vendor Credits"),
+            Steps(&[
+                "Open Vendors > Enter Vendor Credit when a vendor issues a refund credit, \
+                 return, or billing adjustment.",
+                "Choose the vendor and expense accounts, optionally apply the credit straight \
+                 onto open bills below, and Save & New. Any leftover credit lowers A/P until \
+                 you apply it.",
+            ]),
+        ],
+        try_it: &[
+            ("Estimates", Target::Page(Page::Estimates)),
+            ("Purchase Orders", Target::Page(Page::PurchaseOrders)),
+            ("Enter a vendor credit", form(FormKind::VendorCredit)),
+        ],
+    },
+    Lesson {
         title: "Checks, card purchases and expenses",
         blocks: &[
             Text(
@@ -1273,6 +1311,7 @@ mod tests {
             FormKind::ReceivePayment,
             FormKind::Bill,
             FormKind::PayBills,
+            FormKind::VendorCredit,
             FormKind::Check,
             FormKind::Deposit,
             FormKind::Journal,

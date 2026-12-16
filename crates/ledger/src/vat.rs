@@ -880,12 +880,23 @@ impl Company {
         let Some(detail) = body.vat() else {
             return Ok(());
         };
+        let amounts = body.line_amounts().ok_or(LedgerError::Overflow)?;
+        let has_sales_tax = body.sale().is_some_and(|s| s.tax.is_some());
+        self.validate_vat_detail(detail, &amounts, has_sales_tax)
+    }
+
+    pub(crate) fn validate_vat_detail(
+        &self,
+        detail: &VatDetail,
+        amounts: &[Money],
+        has_sales_tax: bool,
+    ) -> LedgerResult<()> {
         if self.vat.is_none() {
             return Err(LedgerError::Invalid(
                 "This company does not charge VAT (Lists > Sales Tax switches it on)".into(),
             ));
         }
-        if body.sale().is_some_and(|s| s.tax.is_some()) {
+        if has_sales_tax {
             return Err(LedgerError::Invalid(
                 "A document charges sales tax or VAT, not both".into(),
             ));
@@ -895,7 +906,6 @@ impl Company {
             |k| k.class() == Class::Liability,
             "a liability account for VAT",
         )?;
-        let amounts = body.line_amounts().ok_or(LedgerError::Overflow)?;
         if amounts.len() != detail.lines.len() {
             return Err(LedgerError::Invalid(format!(
                 "{} lines have VAT worked out for {}",
@@ -955,6 +965,7 @@ impl Company {
                 TxnBody::Invoice(_) | TxnBody::SalesReceipt(_) => (VatSide::Sales, 1),
                 TxnBody::CreditMemo(_) => (VatSide::Sales, -1),
                 TxnBody::Bill(_) | TxnBody::Check(_) => (VatSide::Purchases, 1),
+                TxnBody::VendorCredit(_) => (VatSide::Purchases, -1),
                 _ => continue,
             };
             let amounts = t.body.line_amounts().ok_or(LedgerError::Overflow)?;
