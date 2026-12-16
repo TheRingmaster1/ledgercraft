@@ -138,6 +138,13 @@ pub enum Command {
     ImportLists {
         files: Vec<ledgercraft_file::import::ImportText>,
     },
+    /// Imports past transactions from IIF (TRNS/SPL) or CSV files' text.
+    #[serde(rename = "import.transactions")]
+    ImportTransactions {
+        files: Vec<ledgercraft_file::txn_import::TxnImportText>,
+        #[serde(default)]
+        options: ledgercraft_file::txn_import::TxnImportOptions,
+    },
     /// Enters opening balances as of a date.
     #[serde(rename = "company.openingBalances")]
     CompanyOpeningBalances {
@@ -370,6 +377,7 @@ pub const CATALOG: &[CommandInfo] = &[
     CommandInfo { id: "vat.removeAdjustment", summary: "Remove a manual VAT return adjustment. {id}" },
     CommandInfo { id: "company.setCurrency", summary: "Show this company's amounts in its own currency (a code such as ZAR), or \"\" to follow Preferences. {currency}" },
     CommandInfo { id: "import.lists", summary: "Add accounts, customers, vendors and items from IIF or CSV text; names already in the company are skipped. {files:[{list?: accounts|customers|vendors|items (none for IIF), text, name?}]}" },
+    CommandInfo { id: "import.transactions", summary: "Import past transactions from IIF (TRNS/SPL) or CSV text. {files:[{format?: iif|csv, text, name?}], options?:{skip_duplicates?, create_missing_names?}}" },
     CommandInfo { id: "company.openingBalances", summary: "Enter opening balances: a journal entry for accounts, an opening invoice per customer and bill per vendor, offset to Opening Balance Equity. {date, balances:{accounts?:[[id, amount]], customers?:[[id, amount]], vendors?:[[id, amount]]}}" },
     CommandInfo { id: "recurring.create", summary: "Make a transaction recurring, with a schedule. {spec:{name, frequency: daily|weekly|monthly|quarterly|yearly, every, next, end?, mode: remind|automatic}, template:{date, memo?, body, class?}}" },
     CommandInfo { id: "recurring.update", summary: "Change a recurring transaction's name and schedule; next starts the schedule again. {id, spec}" },
@@ -439,6 +447,7 @@ impl Command {
             Self::VatRemoveAdjustment { .. } => "vat.removeAdjustment",
             Self::CompanySetCurrency { .. } => "company.setCurrency",
             Self::ImportLists { .. } => "import.lists",
+            Self::ImportTransactions { .. } => "import.transactions",
             Self::CompanyOpeningBalances { .. } => "company.openingBalances",
             Self::RecurringCreate { .. } => "recurring.create",
             Self::RecurringUpdate { .. } => "recurring.update",
@@ -513,6 +522,7 @@ impl Command {
             Self::VatRemoveAdjustment { .. } => "Remove VAT Adjustment".into(),
             Self::CompanySetCurrency { .. } => "Company Currency".into(),
             Self::ImportLists { .. } => "Import Lists".into(),
+            Self::ImportTransactions { .. } => "Import Transactions".into(),
             Self::CompanyOpeningBalances { .. } => "Opening Balances".into(),
             Self::RecurringCreate { spec, .. } => format!("New Recurring {}", spec.name),
             Self::RecurringUpdate { spec, .. } => format!("Edit Recurring {}", spec.name),
@@ -783,6 +793,11 @@ impl Command {
             }
             Self::ImportLists { files } => {
                 let summary = ledgercraft_file::import::import_all(c, &files)
+                    .map_err(ledgercraft_ledger::LedgerError::Invalid)?;
+                Some(summary.to_string())
+            }
+            Self::ImportTransactions { files, options } => {
+                let summary = ledgercraft_file::txn_import::import_transactions(c, &files, options)
                     .map_err(ledgercraft_ledger::LedgerError::Invalid)?;
                 Some(summary.to_string())
             }

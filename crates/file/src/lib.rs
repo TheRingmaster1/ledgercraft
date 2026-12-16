@@ -11,6 +11,7 @@ pub mod bankfeed;
 pub mod crypto;
 pub mod import;
 pub mod sst;
+pub mod txn_import;
 
 pub use crypto::{
     check_new_password, password_check, password_matches, Protection, MIN_PASSWORD_CHARS,

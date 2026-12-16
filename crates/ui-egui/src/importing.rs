@@ -7,6 +7,9 @@ use eframe::egui::{self, RichText, Ui};
 use ledgercraft_core::{Date, Money};
 use ledgercraft_engine::Command;
 use ledgercraft_file::import::{ImportText, ListKind};
+use ledgercraft_file::txn_import::{
+    TxnFileFormat, TxnImportOptions, TxnImportSummary, TxnImportText,
+};
 use ledgercraft_ledger::{
     takes_opening_balance, AccountId, Company, CustomerId, OpeningBalances, VendorId,
 };
@@ -227,6 +230,265 @@ pub(crate) fn import_lists_window(
         outcome = Some(ImportListsOutcome::Cancel);
     }
     outcome
+}
+
+// ----- File > Import Transactions… --------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TxnImportFile {
+    pub path: PathBuf,
+    pub format: TxnFileFormat,
+}
+
+impl TxnImportFile {
+    fn name(&self) -> String {
+        self.path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    fn label(&self) -> String {
+        format!("{}  ({})", self.name(), self.format.label())
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ImportTxnsForm {
+    pub files: Vec<TxnImportFile>,
+    pub options: TxnImportOptions,
+    error: Option<String>,
+}
+
+impl ImportTxnsForm {
+    pub(crate) fn set_error(&mut self, e: String) {
+        self.error = Some(e);
+    }
+
+    fn read(&self) -> Result<Vec<TxnImportText>, String> {
+        self.files
+            .iter()
+            .map(|f| {
+                Ok(TxnImportText {
+                    format: Some(f.format),
+                    text: read_import(&f.path)?,
+                    name: f.name(),
+                })
+            })
+            .collect()
+    }
+}
+
+pub(crate) enum ImportTxnsOutcome {
+    /// Boxed: a command is large.
+    Import(Box<Command>),
+    Cancel,
+}
+
+pub(crate) fn import_txns_window(
+    ctx: &egui::Context,
+    form: &mut ImportTxnsForm,
+) -> Option<ImportTxnsOutcome> {
+    let mut outcome = None;
+    let mut open = true;
+    egui::Window::new("Import Transactions")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            ui.set_max_width(580.0);
+            ui.label(
+                RichText::new(
+                    "Bring past transactions in from IIF (TRNS/SPL) or CSV files (journal \
+                     exports with Date, Account, Debit and Credit, or two-account CSVs with \
+                     Date, Account, Category/Offset Account and Amount). Import your chart of \
+                     accounts first with File > Import Lists… if those accounts are not in \
+                     this company yet. Edit > Undo takes the whole import back.",
+                )
+                .color(theme::muted()),
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let iif = ui.button("Add IIF File…").on_hover_text(
+                    "An IIF transaction export with !TRNS and !SPL sections. Invoices, bills, \
+                     checks, deposits and journal entries are imported.",
+                );
+                if iif.clicked() {
+                    if let Some(path) = crate::dialogs::pick_file(
+                        crate::dialogs::Folder::ListImport,
+                        None,
+                        &[("IIF file", &["iif", "txt"])],
+                    ) {
+                        form.files.push(TxnImportFile {
+                            path,
+                            format: TxnFileFormat::Iif,
+                        });
+                        form.error = None;
+                    }
+                }
+                let csv = ui.button("Add CSV File…").on_hover_text(
+                    "A CSV file with a header row: Date, Account, Debit/Credit (or Amount), \
+                     plus optional Entry/Number, Type, Name, Memo, Class, or Offset Account.",
+                );
+                if csv.clicked() {
+                    if let Some(path) = crate::dialogs::pick_file(
+                        crate::dialogs::Folder::ListImport,
+                        None,
+                        &[("CSV file", &["csv", "txt"])],
+                    ) {
+                        form.files.push(TxnImportFile {
+                            path,
+                            format: TxnFileFormat::Csv,
+                        });
+                        form.error = None;
+                    }
+                }
+            });
+            let mut remove = None;
+            for (i, file) in form.files.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(format!("•  {}", file.label()));
+                    if ui
+                        .small_button("x")
+                        .on_hover_text("Don't import this file")
+                        .clicked()
+                    {
+                        remove = Some(i);
+                    }
+                });
+            }
+            if let Some(i) = remove.filter(|i| *i < form.files.len()) {
+                form.files.remove(i);
+            }
+            ui.add_space(6.0);
+            ui.checkbox(
+                &mut form.options.skip_duplicates,
+                "Skip transactions already in the books",
+            )
+            .on_hover_text(
+                "Pass over transactions matching the date, number and account postings of an \
+                 existing transaction, so importing the same file twice adds nothing.",
+            );
+            ui.checkbox(
+                &mut form.options.create_missing_names,
+                "Create missing customers, vendors and classes",
+            )
+            .on_hover_text(
+                "Add any customer, vendor or class named in the file that is not in the \
+                 company yet. Accounts must already exist in the chart of accounts.",
+            );
+            if let Some(e) = &form.error {
+                ui.add_space(4.0);
+                ui.label(RichText::new(e.as_str()).color(theme::negative()));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let import = ui.add_enabled(
+                    !form.files.is_empty(),
+                    egui::Button::new(RichText::new("Import").strong()),
+                );
+                if import.clicked() {
+                    match form.read() {
+                        Ok(files) => {
+                            outcome = Some(ImportTxnsOutcome::Import(Box::new(
+                                Command::ImportTransactions {
+                                    files,
+                                    options: form.options,
+                                },
+                            )));
+                        }
+                        Err(e) => form.error = Some(e),
+                    }
+                }
+                if ui.button("Cancel").clicked() {
+                    outcome = Some(ImportTxnsOutcome::Cancel);
+                }
+            });
+        });
+    if !open {
+        outcome = Some(ImportTxnsOutcome::Cancel);
+    }
+    outcome
+}
+
+/// Shows what a transaction import brought in and what it skipped, until closed.
+pub(crate) fn txn_import_report_window(ctx: &egui::Context, report: &mut Option<TxnImportSummary>) {
+    let Some(summary) = report.as_ref() else {
+        return;
+    };
+    let mut open = true;
+    let mut close = false;
+    egui::Window::new("Transaction Import Results")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .default_width(480.0)
+        .show(ctx, |ui| {
+            if let (Some(from), Some(to)) = (summary.earliest, summary.latest) {
+                ui.label(
+                    RichText::new(format!("Dates imported: {from} to {to}"))
+                        .small()
+                        .color(theme::muted()),
+                );
+                ui.add_space(4.0);
+            }
+            egui::Grid::new("txn_import_counts")
+                .num_columns(2)
+                .spacing([24.0, 4.0])
+                .show(ui, |ui| {
+                    for (label, n) in [
+                        ("Invoices", summary.invoices),
+                        ("Bills", summary.bills),
+                        ("Checks / expenses", summary.checks),
+                        ("Deposits", summary.deposits),
+                        ("Journal entries", summary.journals),
+                    ] {
+                        ui.label(label);
+                        ui.label(RichText::new(n.to_string()).strong());
+                        ui.end_row();
+                    }
+                    if summary.duplicates > 0 {
+                        ui.label("Duplicates skipped");
+                        ui.label(RichText::new(summary.duplicates.to_string()).strong());
+                        ui.end_row();
+                    }
+                    if summary.customers_created > 0 {
+                        ui.label("New customers created");
+                        ui.label(RichText::new(summary.customers_created.to_string()).strong());
+                        ui.end_row();
+                    }
+                    if summary.vendors_created > 0 {
+                        ui.label("New vendors created");
+                        ui.label(RichText::new(summary.vendors_created.to_string()).strong());
+                        ui.end_row();
+                    }
+                    if summary.classes_created > 0 {
+                        ui.label("New classes created");
+                        ui.label(RichText::new(summary.classes_created.to_string()).strong());
+                        ui.end_row();
+                    }
+                });
+            if !summary.skipped.is_empty() {
+                ui.add_space(8.0);
+                ui.label(RichText::new(format!("Skipped ({})", summary.skipped.len())).strong());
+                egui::ScrollArea::vertical()
+                    .max_height(180.0)
+                    .show(ui, |ui| {
+                        for line in &summary.skipped {
+                            ui.label(RichText::new(line).small().color(theme::muted()));
+                        }
+                    });
+            }
+            ui.add_space(8.0);
+            if ui.button("Close").clicked() {
+                close = true;
+            }
+        });
+    if !open || close {
+        *report = None;
+    }
 }
 
 // ----- File > Opening Balances… -----------------------------------------------------
@@ -525,5 +787,33 @@ mod tests {
         let mut out = Vec::new();
         crate::theme::test_frame(&ctx, |ui| opening_page(ui, &c, &mut s, &mut out));
         assert!(out.is_empty());
+    }
+
+    #[test]
+    fn transaction_import_windows_draw_without_actions() {
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let mut form = ImportTxnsForm::default();
+        let mut report = Some(TxnImportSummary {
+            invoices: 2,
+            bills: 1,
+            checks: 3,
+            deposits: 1,
+            journals: 4,
+            duplicates: 1,
+            customers_created: 1,
+            vendors_created: 1,
+            classes_created: 1,
+            earliest: Date::parse("2026-01-01").ok(),
+            latest: Date::parse("2026-01-31").ok(),
+            skipped: vec!["Line 9: out of balance".into()],
+        });
+        let mut outcome = None;
+        crate::theme::test_frame(&ctx, |ui| {
+            outcome = import_txns_window(ui.ctx(), &mut form);
+            txn_import_report_window(ui.ctx(), &mut report);
+        });
+        assert!(outcome.is_none());
+        assert!(report.is_some());
     }
 }

@@ -16,6 +16,7 @@ usage:
   ledgercraft-cli accounts FILE
   ledgercraft-cli invoice-pdf FILE NUMBER [--out PDF]
   ledgercraft-cli statement-pdf FILE CUSTOMER [--from DATE] [--to DATE] [--out PDF]
+  ledgercraft-cli import-txns FILE SOURCE [SOURCE ...] [--allow-duplicates] [--no-create-names]
   ledgercraft-cli tax-import FILE --rates CSV --boundary CSV --zip ZIP[-PLUS4] [--location CODE] [--date DATE]
   ledgercraft-cli protect FILE         (password from LEDGERCRAFT_NEW_PASSWORD)
   ledgercraft-cli commands
@@ -28,6 +29,7 @@ invoice-pdf saves invoice NUMBER as a PDF (default: \"Invoice NUMBER.pdf\"); a s
   receipt or credit memo with that number prints when no invoice has it
 statement-pdf saves CUSTOMER's (by name) statement as a PDF; the period defaults to
   this month so far
+import-txns brings past transactions in from IIF (TRNS/SPL) or CSV files
 tax-import reads a Streamlined Sales Tax rate and boundary file (streamlinedsalestax.org)
   and adds or updates the sales taxes for a ZIP+4, grouped; a bare ZIP lists its locations
 
@@ -245,6 +247,63 @@ fn run(args: &[String]) -> Result<(), String> {
             );
             std::fs::write(&out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
             println!("{}", out.display());
+            Ok(())
+        }
+        "import-txns" => {
+            use ledgercraft_file::txn_import::{TxnImportOptions, TxnImportText};
+            const MAX_IMPORT_BYTES: u64 = 50 * 1024 * 1024;
+            let file = rest.first().ok_or("import-txns: which company file?")?;
+            let mut options = TxnImportOptions::default();
+            let mut sources = Vec::new();
+            for arg in rest.iter().skip(1) {
+                match arg.as_str() {
+                    "--allow-duplicates" => options.skip_duplicates = false,
+                    "--no-create-names" => options.create_missing_names = false,
+                    other if other.starts_with("--") => {
+                        return Err(format!("import-txns: unknown option {other:?}"));
+                    }
+                    path => sources.push(PathBuf::from(path)),
+                }
+            }
+            if sources.is_empty() {
+                return Err("import-txns: give at least one IIF or CSV file to import".into());
+            }
+            let mut files = Vec::with_capacity(sources.len());
+            for src in &sources {
+                let len = std::fs::metadata(src)
+                    .map_err(|e| format!("{}: {e}", src.display()))?
+                    .len();
+                if len > MAX_IMPORT_BYTES {
+                    return Err(format!(
+                        "{}: file is too large to import ({len} bytes)",
+                        src.display()
+                    ));
+                }
+                let bytes = std::fs::read(src).map_err(|e| format!("{}: {e}", src.display()))?;
+                let name = src
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                files.push(TxnImportText {
+                    format: None,
+                    text: String::from_utf8_lossy(&bytes).into_owned(),
+                    name,
+                });
+            }
+            let mut session = open(file)?;
+            let mut preview = session.company().clone();
+            let summary =
+                ledgercraft_file::txn_import::import_transactions(&mut preview, &files, options)?;
+            let outcome = session
+                .execute(ledgercraft_engine::Command::ImportTransactions { files, options })
+                .map_err(|e| e.to_string())?;
+            session.save().map_err(|e| e.to_string())?;
+            if let Some(msg) = outcome.created {
+                println!("{msg}");
+            }
+            for skipped in &summary.skipped {
+                eprintln!("  skipped: {skipped}");
+            }
             Ok(())
         }
         "tax-import" => {

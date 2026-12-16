@@ -10,7 +10,9 @@ use crate::closing::{self, ClosingForm, ClosingOutcome};
 use crate::company_info::{self, CompanyInfoForm, CompanyInfoOutcome};
 use crate::dialogs::{self, Folder};
 use crate::forms::Forms;
-use crate::importing::{self, ImportListsForm, ImportListsOutcome, OpeningState};
+use crate::importing::{
+    self, ImportListsForm, ImportListsOutcome, ImportTxnsForm, ImportTxnsOutcome, OpeningState,
+};
 use crate::licenses::{LicenseTab, LicenseWindow};
 use crate::pages::{self, ListState, ReportState};
 use crate::prefs::{self, Prefs};
@@ -78,8 +80,12 @@ pub struct LedgerApp {
     offer_protection: bool,
     /// What the last import brought in, shown until closed.
     import_report: Option<ledgercraft_file::import::ImportSummary>,
+    /// What the last transaction import brought in, shown until closed.
+    txn_import_report: Option<ledgercraft_file::txn_import::TxnImportSummary>,
     /// File > Import Lists…, while open.
     import_lists: Option<ImportListsForm>,
+    /// File > Import Transactions…, while open.
+    import_txns: Option<ImportTxnsForm>,
     /// File > Opening Balances….
     opening: OpeningState,
     start: StartPage,
@@ -199,7 +205,9 @@ impl LedgerApp {
             session,
             create: None,
             import_report: None,
+            txn_import_report: None,
             import_lists: None,
+            import_txns: None,
             opening: OpeningState::default(),
             unlock: None,
             password: None,
@@ -544,6 +552,8 @@ impl LedgerApp {
         self.entering = None;
         self.recurring_checked = None;
         self.import_lists = None;
+        self.import_txns = None;
+        self.txn_import_report = None;
         self.opening = OpeningState::default();
         self.unlock_screen_reset();
         self.page = Page::Home;
@@ -567,6 +577,8 @@ impl LedgerApp {
         self.entering = None;
         self.recurring_checked = None;
         self.import_lists = None;
+        self.import_txns = None;
+        self.txn_import_report = None;
         self.opening = OpeningState::default();
         self.unlock_screen_reset();
         self.page = Page::Home;
@@ -1066,6 +1078,43 @@ impl LedgerApp {
         }
     }
 
+    /// Runs a transaction import: worked out on a copy first for the results
+    /// window (counts by type, duplicates and skipped rows), then recorded as
+    /// one undoable change through Session::execute (respecting closing date).
+    fn import_txns_now(&mut self, cmd: Command) {
+        let Command::ImportTransactions { files, options } = &cmd else {
+            return;
+        };
+        let Some(c) = self.session.as_ref().map(Session::company) else {
+            self.import_txns = None;
+            return;
+        };
+        let mut copy = c.clone();
+        let summary =
+            match ledgercraft_file::txn_import::import_transactions(&mut copy, files, *options) {
+                Ok(summary) => summary,
+                Err(e) => {
+                    if let Some(form) = self.import_txns.as_mut() {
+                        form.set_error(e);
+                    }
+                    return;
+                }
+            };
+        if summary.imported() == 0 {
+            self.import_txns = None;
+            self.info(
+                "No new transactions were imported; see the results window for duplicates or \
+                 skipped rows.",
+            );
+            self.txn_import_report = Some(summary);
+            return;
+        }
+        if self.run(cmd, Reset::Nothing).is_some() {
+            self.import_txns = None;
+            self.txn_import_report = Some(summary);
+        }
+    }
+
     /// "Sales Tax", or "VAT" / "GST" for a company that charges it.
     fn tax_label(&self) -> String {
         match self.session.as_ref().map(Session::company) {
@@ -1340,6 +1389,15 @@ impl LedgerApp {
                         if import.clicked() {
                             ui.close();
                             self.import_lists = Some(ImportListsForm::default());
+                        }
+                        let import_txns = ui
+                            .add_enabled(has_company, egui::Button::new("Import Transactions…"))
+                            .on_hover_text(
+                                "Bring past transactions in from IIF (TRNS/SPL) or CSV files.",
+                            );
+                        if import_txns.clicked() {
+                            ui.close();
+                            self.import_txns = Some(ImportTxnsForm::default());
                         }
                         let opening = ui
                             .add_enabled(has_company, egui::Button::new("Opening Balances…"))
@@ -2054,6 +2112,17 @@ impl LedgerApp {
             None => {}
         }
         start::import_report_window(ctx, &mut self.import_report);
+        // File > Import Transactions…
+        let chosen_txns = self
+            .import_txns
+            .as_mut()
+            .and_then(|form| importing::import_txns_window(ctx, form));
+        match chosen_txns {
+            Some(ImportTxnsOutcome::Import(cmd)) => self.import_txns_now(*cmd),
+            Some(ImportTxnsOutcome::Cancel) => self.import_txns = None,
+            None => {}
+        }
+        importing::txn_import_report_window(ctx, &mut self.txn_import_report);
         self.security_windows(ctx);
         let mut open = self.show_about;
         let mut view_licenses = false;

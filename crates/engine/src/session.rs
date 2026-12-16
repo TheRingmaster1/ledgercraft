@@ -373,6 +373,17 @@ impl Session {
                 .map(|r| r.name.clone())
                 .collect::<Vec<_>>()
                 .join(", "),
+            Command::ImportTransactions { files, .. } => files
+                .iter()
+                .map(|f| {
+                    if f.name.trim().is_empty() {
+                        "transactions".to_string()
+                    } else {
+                        f.name.clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
             _ => String::new(),
         }
     }
@@ -400,15 +411,19 @@ impl Session {
                 | Command::VendorMerge { .. }
                 | Command::ItemMerge { .. }
         );
-        // Automatic recurring transactions are only known once entered.
+        // Automatic recurring transactions and imported transactions are only
+        // known once parsed and applied.
         let entering = matches!(cmd, Command::RecurringEnterDue { .. });
+        let importing_txns = matches!(cmd, Command::ImportTransactions { .. });
         let before = self.company.clone();
         let result = catch_unwind(AssertUnwindSafe(|| cmd.apply(&mut self.company)));
         // A merge rewrites the transactions that named what was merged away:
         // closed ones are as locked as for any other change.
-        if (merge || entering) && matches!(result, Ok(Ok(_))) {
+        if (merge || entering || importing_txns) && matches!(result, Ok(Ok(_))) {
             let (what, also) = if merge {
                 ("This merge would change transactions", "")
+            } else if importing_txns {
+                ("Imported transactions would be entered", "")
             } else {
                 (
                     "Recurring transactions due would be entered",
@@ -1307,5 +1322,43 @@ mod tests {
         assert_eq!(s.company().vat_adjustments.len(), 2);
         s.undo();
         assert_eq!(s.company().vat_adjustments.len(), 1);
+    }
+
+    #[test]
+    fn import_transactions_respects_closing_date_and_undo() {
+        use ledgercraft_file::txn_import::{TxnImportOptions, TxnImportText};
+        let d = |s: &str| Date::parse(s).unwrap();
+        let mut s = Session::new(Company::with_default_accounts("Import Engine Co"));
+        let csv = "Date,Account,Category,Amount,Memo\n2026-01-15,Checking,Service Income,250.00,Consulting\n";
+        let cmd = || Command::ImportTransactions {
+            files: vec![TxnImportText {
+                format: None,
+                text: csv.into(),
+                name: "jan.csv".into(),
+            }],
+            options: TxnImportOptions::default(),
+        };
+        // Close through Jan 31: importing a Jan 15 transaction is blocked and leaves books untouched.
+        s.execute(Command::CompanySetClosing {
+            date: Some(d("2026-01-31")),
+            password: None,
+            keep_password: false,
+        })
+        .unwrap();
+        assert!(matches!(s.execute(cmd()), Err(EngineError::Closed(_))));
+        assert!(s.company().transactions.is_empty());
+
+        // Move closing date earlier, import succeeds, and Undo takes the whole import back.
+        s.execute(Command::CompanySetClosing {
+            date: Some(d("2025-12-31")),
+            password: None,
+            keep_password: false,
+        })
+        .unwrap();
+        let outcome = s.execute(cmd()).unwrap();
+        assert_eq!(outcome.command, "import.transactions");
+        assert_eq!(s.company().transactions.len(), 1);
+        s.undo();
+        assert!(s.company().transactions.is_empty());
     }
 }

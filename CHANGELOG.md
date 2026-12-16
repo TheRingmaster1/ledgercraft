@@ -29,6 +29,20 @@ docs/releasing.md.
   balance and last period's net, with quick-fill buttons to record a check to
   or refund deposit from the VAT control account.
 
+### Added (Importing & UI)
+- **File > Import Transactions…** and `ledgercraft-cli import-txns` (`import.transactions`
+  command) for bringing past transactions in from **IIF** (`!TRNS`/`!SPL`/`!ENDTRNS`)
+  and **CSV** files (multi-line journal exports with `Date, Account, Debit, Credit`
+  or signed `Amount`, and two-account CSVs with `Date, Account, Category/Offset
+  Account, Amount`). Maps `INVOICE`, `BILL`, `CHECK`/`CREDIT CARD` and `DEPOSIT`
+  to native forms and complex/general entries to balanced journal entries,
+  matches colon-delimited sub-account paths, skips duplicates against existing
+  transactions, respects the closing date, and supports full single-step Undo.
+- Redesigned **Preferences > Appearance** theme picker with a balanced,
+  edge-aligned grid (3 × 2 in standard mode, 2 × 2 Light over 2 × 1 Dark when
+  matching the system), unified clickable preview cards, palette swatches and
+  selection checkmarks.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added (VAT and GST)
